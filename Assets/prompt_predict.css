@@ -1,0 +1,27 @@
+.alt_prompt_textboxes:has(.prompt-predict-ghost) {
+    position: relative;
+}
+.prompt-predict-ghost {
+    position: absolute;
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: none;
+    visibility: hidden;
+    user-select: none;
+}
+.prompt-predict-tail {
+    visibility: visible;
+    opacity: 0.55;
+}
+.prompt-predict-preview {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    max-width: 100%;
+    max-height: 25vh;
+    overflow: auto;
+    white-space: normal;
+    z-index: 2;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
