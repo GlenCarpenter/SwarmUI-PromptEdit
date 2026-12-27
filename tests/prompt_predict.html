@@ -1,0 +1,174 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Prompt Predict browser checks</title>
+<link rel="stylesheet" href="../Assets/prompt_predict.css">
+<pre id="results">Running...</pre>
+<div id="alt_prompt_region" style="position:relative; margin-top:5em">
+    <textarea id="alt_prompt_textbox" cols="60"></textarea>
+</div>
+<input id="input_group_content_promptpredict_toggle" type="checkbox" checked>
+<div id="input_group_content_promptpredict"></div>
+<input id="input_pptypingdelayms" value="10">
+<input id="input_ppmodel" value="test">
+<select id="input_ppsystemprompt"><option>None</option><option selected>Default</option></select>
+<input id="input_ppuseimages" type="checkbox">
+<div id="alt_prompt_image_area">
+    <img class="alt-prompt-image" data-filedata="inputs/first.png">
+    <video class="alt-prompt-image" data-filedata="inputs/clip.mp4"></video>
+    <img class="alt-prompt-image" data-filedata="inputs/second.png">
+</div>
+<input id="input_initimage" value="inputs/start.png">
+<input id="input_videoendimage" value="inputs/end.png">
+<input id="input_textencodedimage" value="small">
+<script>
+const sessionReadyCallbacks = [], postParamBuildSteps = [], requests = [];
+const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt'].map(id => ({ id, group: { id: 'promptpredict' } }));
+gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
+const isParamEnabled = param => !document.getElementById(`input_${param.id}`).disabled;
+const getMediaType = value => value.endsWith('.mp4') ? 'video' : 'image';
+const promptTabComplete = { popover: null };
+const getRequiredElementById = id => document.getElementById(id);
+const getInputVal = element => element.type === 'checkbox' ? element.checked : element.value;
+const createDiv = (_, className) => Object.assign(document.createElement('div'), { className });
+const createSpan = (_, className) => Object.assign(document.createElement('span'), { className });
+const triggerChangeFor = box => box.dispatchEvent(new Event('input'));
+const genericRequest = (api, input, reply) => requests.push({ api, input, reply });
+const permissions = { hasPermission: name => name === 'prompt_predict_edit_system_prompts' };
+const $ = element => ({ modal(action) {
+    if (action === 'show' || element.dispatchEvent(new Event('hide.bs.modal', { cancelable: true }))) {
+        element.hidden = action === 'hide';
+    }
+} });
+const refreshParameterValues = (_, type, done) => {
+    const options = document.querySelector('#pp_prompt_modal select').options;
+    document.getElementById('input_ppsystemprompt').replaceChildren(new Option('None'), ...[...options].slice(1).map(o => o.cloneNode(true)));
+    done();
+};
+const showError = message => { throw new Error(message); };
+</script>
+<script src="../Assets/prompt_predict.js"></script>
+<script src="../Assets/system_prompts.js"></script>
+<script>
+const results = document.getElementById('results');
+const box = document.querySelector('textarea');
+const wait = () => new Promise(resolve => setTimeout(resolve, 60));
+function check(condition, message) {
+    if (!condition) {
+        throw new Error(message);
+    }
+}
+function edit(value, start, end = start) {
+    box.value = value;
+    box.setSelectionRange(start, end);
+    triggerChangeFor(box);
+}
+function key(key) {
+    box.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
+}
+async function run() {
+    sessionReadyCallbacks[0]();
+    const button = document.querySelector('.prompt-predict-preview');
+    postParamBuildSteps.forEach(step => step());
+    postParamBuildSteps.forEach(step => step());
+    check(document.querySelectorAll('#pp_prompt_edit').length === 1, 'one editor after rebuild');
+    document.getElementById('pp_prompt_edit').click();
+    const list = requests.shift();
+    check(list.api === 'PromptPredictListSystemPrompts', 'load independent prompt library');
+    list.reply({ prompts: { Default: 'Original' } });
+    const modal = document.getElementById('pp_prompt_modal');
+    check(modal.querySelector('textarea').value === 'Original' && modal.querySelector('#pp_prompt_delete').textContent === 'Reset', 'resettable Default');
+    modal.querySelector('#pp_prompt_new').click();
+    modal.querySelector('input').value = 'Short';
+    modal.querySelector('textarea').value = 'One word';
+    modal.querySelector('#pp_prompt_save').click();
+    const save = requests.shift();
+    check(save.api === 'PromptPredictSaveSystemPrompt' && save.input.oldName === '' && save.input.text === 'One word', 'save new prompt');
+    save.reply({ prompts: { Default: 'Original', Short: 'One word' } });
+    modal.querySelector('input').value = 'Brief';
+    modal.querySelector('#pp_prompt_save').click();
+    const rename = requests.shift();
+    check(rename.input.oldName === 'Short' && rename.input.name === 'Brief', 'rename selected prompt');
+    rename.reply({ prompts: { Default: 'Original', Brief: 'One word' } });
+    modal.querySelector('#pp_prompt_close').click();
+    check(modal.hidden, 'close saved editor');
+    box.focus();
+    edit('a lighthouse on a coast', 13);
+    await wait();
+    const insertion = requests.shift();
+    check(insertion.input.ppsystemprompt === 'Brief', 'use saved prompt by name');
+    check(!('promptimages' in insertion.input || 'initimage' in insertion.input || 'videoendimage' in insertion.input), 'images opt-in only');
+    check(insertion.input.context === 'a lighthouse ' && insertion.input.after === 'on a coast', 'both sides of caret');
+    insertion.reply({ completion: 'at sunset' });
+    check(!button.hidden && box.value === 'a lighthouse on a coast', 'preview without modifying prompt');
+    key('Tab');
+    check(box.value === 'a lighthouse at sunset on a coast', 'insert with spacing');
+
+    box.setSelectionRange(13, 22);
+    await wait();
+    check(!requests.length && !button.hidden && button.textContent === 'Rewrite', 'selection requires explicit rewrite');
+    button.click();
+    const rewrite = requests.shift();
+    check(rewrite.input.selected === 'at sunset' && rewrite.input.after === ' on a coast', 'selected range');
+    rewrite.reply({ completion: 'at dusk' });
+    button.click();
+    check(box.value === 'a lighthouse at dusk on a coast', 'replace only selection');
+
+    edit('a coast', 0);
+    await wait();
+    const stale = requests.shift();
+    box.setSelectionRange(2, 7);
+    await wait();
+    button.click();
+    stale.reply({ completion: 'old' });
+    check(requests.length === 1 && requests[0].input.selected === 'coast', 'queue rewrite after stale request');
+    requests.shift().reply({ completion: 'beach' });
+    key('Escape');
+    key('Tab');
+    check(box.value === 'a coast' && button.hidden, 'dismiss rewrite');
+
+    edit('a <tag> coast', 4);
+    await wait();
+    check(!requests.length && button.hidden, 'skip tag interiors');
+    edit('x'.repeat(8193), 10);
+    await wait();
+    check(!requests.length && !button.hidden && button.textContent.includes('8192'), 'over-limit notice');
+    edit('x'.repeat(8192), 4096);
+    await wait();
+    const full = requests.shift();
+    check(full.input.context.length === 4096 && full.input.after.length === 4096, 'full context at limit');
+    full.reply({ interrupted: true });
+    edit('a coast', 7);
+    await wait();
+    requests.shift().reply({ completion: 'at dawn' });
+    key('Tab');
+    check(box.value === 'a coast at dawn', 'tail continuation');
+    document.getElementById('input_ppuseimages').checked = true;
+    edit('a coast', 2);
+    await wait();
+    const vision = requests.shift();
+    check(vision.input.promptimages.join(',') === 'inputs/first.png,inputs/second.png', 'still attachments in order');
+    check(vision.input.initimage === 'inputs/start.png' && vision.input.videoendimage === 'inputs/end.png'
+        && vision.input.textencodedimage === 'small', 'frame sources and sizing');
+    document.querySelector('img').remove();
+    await wait();
+    vision.reply({ completion: 'sunny' });
+    key('Tab');
+    check(box.value === 'a coast', 'discard suggestions after attachment changes');
+    document.getElementById('input_initimage').value = 'inputs/clip.mp4';
+    document.getElementById('input_videoendimage').disabled = true;
+    edit('a coast', 2, 7);
+    button.click();
+    const visionRewrite = requests.shift();
+    check(visionRewrite.input.selected === 'coast' && visionRewrite.input.promptimages.join(',') === 'inputs/second.png'
+        && !('initimage' in visionRewrite.input || 'videoendimage' in visionRewrite.input), 'rewrite skips video and disabled frames');
+    visionRewrite.reply({ completion: 'beach' });
+    key('Tab');
+    check(box.value === 'a beach', 'image-guided rewrite');
+    box.blur();
+    results.textContent = 'Passed';
+}
+run().catch(error => {
+    results.textContent = error.stack;
+    throw error;
+});
+</script>

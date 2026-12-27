@@ -1,3 +1,44 @@
+.auto-dropdown-box select[data-param_id="ppsystemprompt"] {
+    flex: 1;
+    min-width: 0;
+}
+#pp_prompt_edit {
+    margin-left: 0.3rem;
+}
+#pp_prompt_modal .modal-dialog {
+    width: min(94vw, 1280px);
+    max-width: 94vw;
+}
+#pp_prompt_modal .modal-content {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 90vh;
+}
+#pp_prompt_modal .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-height: 0;
+}
+.pp-prompt-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.pp-prompt-toolbar input, #pp_prompt_modal textarea {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+}
+#pp_prompt_modal textarea {
+    resize: none;
+}
+@media (max-width: 640px) {
+    #pp_prompt_modal .modal-content {
+        height: 85vh;
+    }
+}
 .alt_prompt_textboxes:has(.prompt-predict-ghost) {
     position: relative;
 }
@@ -20,7 +61,7 @@
     max-width: 100%;
     max-height: 25vh;
     overflow: auto;
-    white-space: normal;
+    white-space: pre-wrap;
     z-index: 2;
     overflow-wrap: anywhere;
     text-align: start;

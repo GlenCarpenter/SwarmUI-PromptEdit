@@ -3,6 +3,7 @@ using SwarmUI.Accounts;
 using SwarmUI.Backends;
 using SwarmUI.Builtin_ComfyUIBackend;
 using SwarmUI.Core;
+using SwarmUI.Media;
 using SwarmUI.Text2Image;
 using SwarmUI.Utils;
 using SwarmUI.WebAPI;
@@ -13,7 +14,12 @@ namespace PromptPredict;
 [API.APIClass("Standalone ComfyUI prompt completions.")]
 public class PromptPredictExtension : Extension
 {
-    /// <summary>Only these settings may enter a prediction request.</summary>
+    private const string DefaultPrompt = "Continue the unfinished image prompt with one short descriptive phrase in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
+    private static readonly PermInfo EditPrompts = Permissions.Register(new("prompt_predict_edit_system_prompts",
+        "[Prompt Predict] Edit System Prompts", "Manage your own Prompt Predict system prompts.", PermissionDefault.USER, Permissions.GroupUser));
+    private static readonly object PromptWriteLock = new();
+
+    /// <summary>Prediction controls, separate from optional image inputs.</summary>
     private readonly List<T2IParamType> settings = [];
 
     /// <summary>Loader types advertised by connected ComfyUI backends.</summary>
@@ -22,20 +28,24 @@ public class PromptPredictExtension : Extension
     /// <summary>Text model and instructions, independent of the image model.</summary>
     private T2IRegisteredParam<string> model, encoderType, systemPrompt;
 
-    /// <summary>Sampling limits. Context is measured in characters, output in tokens.</summary>
-    private T2IRegisteredParam<int> topK, maxTokens, contextLength;
+    /// <summary>Sampling limits. Output is measured in tokens.</summary>
+    private T2IRegisteredParam<int> topK, maxTokens;
 
     /// <summary>Text sampling controls.</summary>
     private T2IRegisteredParam<double> temperature, topP, minP, repetitionPenalty;
 
-    /// <summary>Request reasoning from encoders that support it.</summary>
-    private T2IRegisteredParam<bool> thinking;
+    /// <summary>Optional model capabilities.</summary>
+    private T2IRegisteredParam<bool> thinking, useImages;
 
     public override void OnInit()
     {
         ScriptFiles.Add("Assets/prompt_predict.js");
+        ScriptFiles.Add("Assets/system_prompts.js");
         StyleSheetFiles.Add("Assets/prompt_predict.css");
         API.RegisterAPICall(PromptPredictComplete, false, Permissions.BasicImageGeneration);
+        API.RegisterAPICall(PromptPredictListSystemPrompts, false, Permissions.BasicImageGeneration);
+        API.RegisterAPICall(PromptPredictSaveSystemPrompt, true, EditPrompts);
+        API.RegisterAPICall(PromptPredictDeleteSystemPrompt, true, EditPrompts);
         ComfyUIBackendExtension.RawObjectInfoParsers.Add(raw =>
         {
             if (ComfyUIBackendExtension.TryGetRequiredInputs(raw, "CLIPLoader", "type", out JToken types))
@@ -59,17 +69,82 @@ public class PromptPredictExtension : Extension
         }
         model = Register<string>(new("[PP] Model", "", "(None)", GetValues: session => ["(None)", .. ModelsFor(session)]));
         encoderType = Register<string>(new("[PP] Encoder Type", "", "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
-        systemPrompt = Register<string>(new("[PP] System Prompt", "",
-            "Continue the unfinished image prompt with one short descriptive phrase in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary."));
+        useImages = Register<bool>(new("[PP] Use Images",
+            "Send attached prompt images, Init Image and Video End Image to the configured backend for each suggestion and rewrite. Requires a vision-capable model.", "false"));
+        systemPrompt = Register<string>(new("[PP] System Prompt", "Choose a saved prompt or None for the model's own template. Use Edit to manage your prompts.",
+            "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
+            ValidateValues: false));
         temperature = Register<double>(new("[PP] Temperature", "", "0.45", Min: 0.01, Max: 2, Step: 0.01));
         topK = Register<int>(new("[PP] Top K", "", "40", Min: 0, Max: 1000));
         topP = Register<double>(new("[PP] Top P", "", "0.9", Min: 0, Max: 1, Step: 0.01));
         minP = Register<double>(new("[PP] Min P", "", "0.05", Min: 0, Max: 1, Step: 0.01));
         repetitionPenalty = Register<double>(new("[PP] Repetition Penalty", "", "1.05", Min: 0.01, Max: 5, Step: 0.01));
         maxTokens = Register<int>(new("[PP] Max Tokens", "", "24", Min: 1, Max: 512));
-        contextLength = Register<int>(new("[PP] Context Length", "", "512", Min: 1, Max: 8192));
         Register<int>(new("[PP] Typing Delay (ms)", "", "500", Min: 100, Max: 5000));
         thinking = Register<bool>(new("[PP] Thinking", "", "false"));
+    }
+
+    private static JObject ReadPrompts(User user)
+    {
+        string stored = user?.GetGenericData("PromptPredict", "system_prompts");
+        return string.IsNullOrWhiteSpace(stored) ? new JObject() : JObject.Parse(stored);
+    }
+
+    private static JObject PromptsFor(User user)
+    {
+        JObject prompts = ReadPrompts(user);
+        prompts["Default"] ??= DefaultPrompt;
+        return prompts;
+    }
+
+    public static Task<JObject> PromptPredictListSystemPrompts(Session session)
+    {
+        return Task.FromResult(new JObject { ["prompts"] = PromptsFor(session.User) });
+    }
+
+    private static Task<JObject> UpdatePrompts(Session session, Action<JObject> update)
+    {
+        if (Program.NoPersist || !session.User.MayCreateSessions)
+        {
+            return Task.FromResult(new JObject { ["error"] = "System prompt storage is disabled for this session." });
+        }
+        lock (PromptWriteLock)
+        {
+            JObject prompts = ReadPrompts(session.User);
+            update(prompts);
+            session.User.SaveGenericData("PromptPredict", "system_prompts", prompts.ToString(Newtonsoft.Json.Formatting.None));
+            return PromptPredictListSystemPrompts(session);
+        }
+    }
+
+    public static Task<JObject> PromptPredictSaveSystemPrompt(Session session,
+        [API.APIParameter("System prompt name.")] string name,
+        [API.APIParameter("System prompt instructions.")] string text,
+        [API.APIParameter("Original name when renaming.")] string oldName = "")
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name.Equals("None", StringComparison.OrdinalIgnoreCase) || name.Contains("///") || name.Any(char.IsControl))
+        {
+            return Task.FromResult(new JObject { ["error"] = "Enter a prompt name other than None, without line breaks or ///." });
+        }
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 8192)
+        {
+            return Task.FromResult(new JObject { ["error"] = "Enter a system prompt of 1 to 8192 characters." });
+        }
+        return UpdatePrompts(session, prompts =>
+        {
+            if (oldName.Length > 0 && oldName != name)
+            {
+                prompts.Remove(oldName);
+            }
+            prompts[name] = text;
+        });
+    }
+
+    public static Task<JObject> PromptPredictDeleteSystemPrompt(Session session,
+        [API.APIParameter("Name to delete, or Default to restore the built-in instructions.")] string name)
+    {
+        return UpdatePrompts(session, prompts => prompts.Remove(name));
     }
 
     private static IEnumerable<string> ModelsFor(Session session)
@@ -82,10 +157,64 @@ public class PromptPredictExtension : Extension
             .Order(StringComparer.OrdinalIgnoreCase);
     }
 
-    [API.APIDescription("Suggests a continuation without generating an image.", "\"completion\": \"in soft morning light\" or \"interrupted\": true")]
+    private static int AddImageContext(T2IParamInput input, JObject raw)
+    {
+        const int maxImages = 50;
+        List<Image> images = [];
+        if (raw["promptimages"] is JToken value && value is not JArray)
+        {
+            throw new SwarmUserErrorException("Prompt images must be an array.");
+        }
+        if (raw["promptimages"] is JArray attached && attached.Count > 0)
+        {
+            if (attached.Count > maxImages || attached.Any(item => item.Type != JTokenType.String || string.IsNullOrWhiteSpace(item.ToString()) || item.ToString().Contains('|')))
+            {
+                throw new SwarmUserErrorException("Provide up to 50 valid prompt images.");
+            }
+            T2IParamTypes.ApplyParameter(T2IParamTypes.PromptImages.Type.ID, string.Join("\n|||\n", attached.Values<string>()), input);
+            images.AddRange(input.Get(T2IParamTypes.PromptImages));
+        }
+        // Check frame permissions without making a text job require video generation features.
+        foreach (var frame in new[] { T2IParamTypes.InitImage, T2IParamTypes.VideoEndImage })
+        {
+            if (raw.TryGetValue(frame.Type.ID, out JToken data))
+            {
+                if (data.Type != JTokenType.String || string.IsNullOrWhiteSpace(data.ToString()))
+                {
+                    throw new SwarmUserErrorException($"Expected a still image for {frame.Type.Name}.");
+                }
+                T2IParamInput source = new(input.SourceSession);
+                T2IParamTypes.ApplyParameter(frame.Type.ID, data.ToString(), source);
+                if (!source.TryGetRaw(frame.Type, out object media) || media is not Image image)
+                {
+                    throw new SwarmUserErrorException($"Expected a still image for {frame.Type.Name}.");
+                }
+                images.Add(image);
+            }
+        }
+        if (images.Count == 0)
+        {
+            return 0;
+        }
+        if (images.Count > maxImages || images.Any(image => image?.Type.MetaType != MediaMetaType.Image))
+        {
+            throw new SwarmUserErrorException("Prompt Predict accepts up to 50 still images including both frames.");
+        }
+        input.Set(T2IParamTypes.PromptImages, images);
+        string sizing = ComfyUIBackendExtension.TextEncodedImage.Type.ID;
+        if (raw[sizing]?.ToString() is "small" or "large")
+        {
+            T2IParamTypes.ApplyParameter(sizing, raw[sizing].ToString(), input);
+        }
+        return images.Count;
+    }
+
+    [API.APIDescription("Suggests an insertion or rewrite without generating an image.", "\"completion\": \"in soft morning light\" or \"interrupted\": true")]
     public async Task<JObject> PromptPredictComplete(Session session,
-        [API.APIParameter("Recent plain prompt text, up to the configured context length.")] string context,
-        [API.APIParameter("Prompt Predict parameters by ID, including ppmodel.")] JObject raw)
+        [API.APIParameter("Plain prompt before the edit. The combined prompt limit is 8192 characters.")] string context,
+        [API.APIParameter("Prompt Predict parameters by ID. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
+        [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
+        [API.APIParameter("Plain prompt after the edit.")] string after = "")
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
@@ -110,10 +239,36 @@ public class PromptPredictExtension : Extension
             {
                 return new() { ["error"] = "Select a text-generating model in Prompt Predict." };
             }
-            if (string.IsNullOrWhiteSpace(context) || context.Length > input.Get(contextLength)
-                || string.IsNullOrWhiteSpace(input.Get(systemPrompt)) || input.Get(systemPrompt).Length > 8192)
+            if (context is null || selected is null || after is null || (long)context.Length + selected.Length + after.Length > 8192
+                || (string.IsNullOrWhiteSpace(context) && string.IsNullOrWhiteSpace(selected) && string.IsNullOrWhiteSpace(after)))
             {
-                return new() { ["error"] = "Check the prompt context and enter a system prompt of 1 to 8192 characters." };
+                return new() { ["error"] = "Prompt Predict requires a prompt of 1 to 8192 characters." };
+            }
+            string choice = input.Get(systemPrompt, "Default");
+            // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
+            string instructions = choice == "None" ? null : PromptsFor(session.User)[choice]?.ToString();
+            if (choice != "None" && instructions is null)
+            {
+                return new() { ["error"] = "Select an existing Prompt Predict system prompt." };
+            }
+            string guidance = "";
+            if (selected.Length > 0 || after.Length > 0)
+            {
+                guidance += "\nFor this edit, instead of appending, use the JSON fields before and after as fixed surrounding text. "
+                    + (selected.Length > 0
+                        ? "Rewrite only selected, improving its wording while preserving its meaning. Return only the replacement."
+                        : "Fill the gap between before and after. Return only the missing words.")
+                    + " Match the full prompt's style. Do not repeat surrounding text or output JSON.";
+                context = new JObject { ["before"] = context, ["selected"] = selected, ["after"] = after }.ToString(Newtonsoft.Json.Formatting.None);
+            }
+            int imageCount = input.Get(useImages, false) ? AddImageContext(input, raw) : 0;
+            if (imageCount > 0)
+            {
+                guidance += "\nUse the reference images to guide relevant visual details while respecting the prompt. Return only the requested edit, not an image caption.";
+            }
+            if (instructions is null && guidance.Length > 0)
+            {
+                context = $"{guidance.Trim()}\n{context}";
             }
             string loader = name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? "CLIPLoaderGGUF" : "CLIPLoader";
             string typeName = input.Get(encoderType);
@@ -133,8 +288,10 @@ public class PromptPredictExtension : Extension
             bool Compatible(BackendHandler.T2IBackendData data)
             {
                 return matches(data) && data.Backend is ComfyUIAPIAbstractBackend comfy
-                    && comfy.NodeTypes.Contains("SwarmAddSaveMetadataWS") && comfy.NodeTypes.Contains("PrimitiveStringMultiline")
+                    && comfy.NodeTypes.Contains("SwarmAddSaveMetadataWS") && (instructions is null || comfy.NodeTypes.Contains("PrimitiveStringMultiline"))
                     && (comfy.NodeTypes.Contains("TextGenerateV2") || comfy.NodeTypes.Contains("TextGenerate"))
+                    && (imageCount == 0 || (comfy.NodeTypes.Contains("SwarmLoadImageB64")
+                        && (imageCount == 1 || comfy.NodeTypes.Contains("TextGenerateV2") || comfy.NodeTypes.Contains("ImageBatch"))))
                     && ComfyUIBackendExtension.TryGetRequiredInputs(comfy.RawObjectInfo, loader, "type", out JToken types)
                     && types.Values<string>().Contains(typeName) && EncoderFile(comfy) is not null;
             }
@@ -153,20 +310,41 @@ public class PromptPredictExtension : Extension
             {
                 ["clip_name"] = EncoderFile(backend), ["type"] = typeName
             });
-            string instruction = graph.CreateNode("PrimitiveStringMultiline", new JObject() { ["value"] = input.Get(systemPrompt) });
             JObject sampling = new()
             {
-                ["clip"] = new JArray(clip, 0), ["prompt"] = context, ["system_prompt"] = new JArray(instruction, 0),
+                ["clip"] = new JArray(clip, 0), ["prompt"] = context,
                 ["use_default_template"] = true, ["thinking"] = input.Get(thinking), ["max_length"] = input.Get(maxTokens),
                 ["sampling_mode"] = "on", ["sampling_mode.temperature"] = input.Get(temperature),
                 ["sampling_mode.top_k"] = input.Get(topK), ["sampling_mode.top_p"] = input.Get(topP),
                 ["sampling_mode.min_p"] = input.Get(minP), ["sampling_mode.repetition_penalty"] = input.Get(repetitionPenalty),
                 ["sampling_mode.seed"] = Random.Shared.NextInt64()
             };
+            if (instructions is not null)
+            {
+                string instruction = graph.CreateNode("PrimitiveStringMultiline", new JObject() { ["value"] = instructions + guidance });
+                sampling["system_prompt"] = new JArray(instruction, 0);
+            }
             bool v2 = backend.NodeTypes.Contains("TextGenerateV2");
             if (v2)
             {
                 sampling["sampling_mode.presence_penalty"] = 0.0;
+            }
+            for (int i = 0; i < imageCount; i++)
+            {
+                JArray image = graph.GetPromptImage(true, true, i);
+                if (v2)
+                {
+                    sampling[$"images.image{i + 1}"] = image;
+                }
+                else if (i == 0)
+                {
+                    sampling["image"] = image;
+                }
+                else
+                {
+                    string batch = graph.CreateNode("ImageBatch", new JObject { ["image1"] = sampling["image"], ["image2"] = image });
+                    sampling["image"] = new JArray(batch, 0);
+                }
             }
             string generated = graph.CreateNode(v2 ? "TextGenerateV2" : "TextGenerate", sampling);
             // Swarm's text output is scoped to this request; it never enters an image's parameter input.
