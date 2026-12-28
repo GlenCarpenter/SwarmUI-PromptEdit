@@ -293,9 +293,10 @@ public class PromptPredictExtension : Extension
                 guidance += "\nFor this edit, instead of appending, use the JSON fields before and after as fixed surrounding text. "
                     + (selected.Length > 0
                         ? "Rewrite only selected, improving its wording while preserving its meaning. Return only the replacement."
-                        : "Insert only NEW details between before and after. The editor will append after automatically. "
-                            + "Stop before the first word of after. Do not copy or paraphrase details already in after. "
-                            + "Example: before=\"a lighthouse \", after=\"on a rocky coast, sunset\". Output only: with a red roof")
+                        : "Return only the missing text between 'before' and 'after'. Both are already written. "
+                            + "Add a new detail grounded in the subjects, actions and setting of this scene. "
+                            + "Between sentences, write a complete sentence. Within a sentence, fit its grammar. "
+                            + "Stop before 'after' begins. Do not copy or paraphrase it.")
                     + " Match the full prompt's style. Do not repeat surrounding text or output JSON.";
                 context = new JObject { ["before"] = context, ["selected"] = selected, ["after"] = after }.ToString(Newtonsoft.Json.Formatting.None);
             }
