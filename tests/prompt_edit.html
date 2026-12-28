@@ -106,6 +106,7 @@ const refreshParameterValues = (_, type, done) => {
 };
 const showError = message => errors.push(message);
 </script>
+<script src="../Assets/prompt_review.js"></script>
 <script src="../Assets/prompt_edit.js"></script>
 <script src="../Assets/system_prompts.js"></script>
 <script>
@@ -286,16 +287,59 @@ async function run() {
     key('Tab');
     check(box.value === 'a lighthouse at sunset on a coast', 'insert with spacing');
 
+    const review = document.getElementById('pp_review');
+    const reviewSubmit = document.getElementById('pp_review_submit');
+    const reviewCancel = document.getElementById('pp_review_cancel');
+    const apply = document.getElementById('pp_edit_apply');
+    const edited = document.getElementById('pp_edit_result');
+    const oldText = document.getElementById('pp_edit_original');
+    function submitSelection(value) {
+        const field = review.querySelector('textarea');
+        field.value = value;
+        triggerChangeFor(field);
+        reviewSubmit.click();
+    }
+    group.click();
+    document.getElementById('pp_edit_auto_apply').checked = true;
     box.setSelectionRange(13, 22);
     await wait();
-    check(!requests.length && !button.hidden && button.textContent === 'Rewrite', 'selection requires explicit rewrite');
+    check(!requests.length && !button.hidden && button.textContent === 'Edit Selection', 'selection editing works with suggestions off');
     button.click();
+    check(review.open && oldText.textContent === 'at sunset' && edited.hidden && apply.hidden
+        && reviewSubmit.disabled && !requests.length, 'show original selection and wait for instructions');
+    submitSelection('Make it later.');
     const rewrite = requests.shift();
-    check(rewrite.input.ppadditionalinstructions === instructions.value, 'guide selected text rewrites');
-    check(rewrite.input.selected === 'at sunset' && rewrite.input.after === ' on a coast', 'selected range');
+    check(rewrite.input.editInstruction === 'Make it later.', 'selection instructions sent separately');
+    check(rewrite.input.selected === 'at sunset' && rewrite.input.context === '' && !rewrite.input.after,
+        'only send selected text, without either side of the prompt');
     rewrite.reply({ completion: 'at dusk' });
-    button.click();
+    check(review.open && oldText.querySelector('del').textContent === 'sunset' && edited.querySelector('ins').textContent === 'dusk'
+        && box.value.includes('sunset') && document.activeElement === apply, 'word diff requires acceptance even with auto apply on');
+    reviewSubmit.click();
+    check(apply.hidden && reviewSubmit.disabled && requests[0].input.selected === 'at sunset'
+        && requests[0].input.editInstruction === 'Make it later.', 'regenerate from the original selection');
+    check(requests[0].input.context === '' && !requests[0].input.after, 'regeneration also excludes surrounding text');
+    requests.shift().reply({ completion: 'at dusk' });
+    apply.click();
     check(box.value === 'a lighthouse at dusk on a coast', 'replace only selection');
+    edit('Red dog\n\nThe dog balances on a skateboard.', 0, 8);
+    button.click();
+    submitSelection('Change dog to cat.');
+    const paragraph = requests.shift();
+    check(paragraph.input.selected === 'Red dog\n' && !JSON.stringify(paragraph.input).includes('skateboard'),
+        'the model never receives the second paragraph');
+    paragraph.reply({ completion: 'Red cat' });
+    check(edited.textContent === 'Red cat\n', 'preserve selected line break');
+    apply.click();
+    check(box.value === 'Red cat\n\nThe dog balances on a skateboard.', 'leave unselected dog and paragraph spacing unchanged');
+    edit('A red dog, soft light.', 2, 9);
+    button.click();
+    submitSelection('Make the dog blue.');
+    requests.shift().reply({ completion: 'blue dog' });
+    apply.click();
+    check(box.value === 'A blue dog, soft light.', 'keep the comma and remaining prompt exactly once');
+    group.click();
+    document.getElementById('pp_edit_auto_apply').checked = false;
 
     edit('a coast', 0);
     await wait();
@@ -303,12 +347,20 @@ async function run() {
     box.setSelectionRange(2, 7);
     await wait();
     button.click();
+    submitSelection('Use a synonym.');
     stale.reply({ completion: 'old' });
     check(requests.length === 1 && requests[0].input.selected === 'coast', 'queue rewrite after stale request');
     requests.shift().reply({ completion: 'beach' });
-    key('Escape');
+    reviewCancel.click();
     key('Tab');
     check(box.value === 'a coast' && button.hidden, 'dismiss rewrite');
+    edit('a coast', 0, 2);
+    button.click();
+    submitSelection('Change the article');
+    const cancelledSelection = requests.shift();
+    review.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    cancelledSelection.reply({ completion: 'the' });
+    check(!review.open && box.value === 'a coast', 'Escape cancels a pending selection without accepting a late reply');
 
     edit('a <tag> coast', 4);
     await wait();
@@ -342,11 +394,12 @@ async function run() {
     document.getElementById('input_videoendimage').disabled = true;
     edit('a coast', 2, 7);
     button.click();
+    submitSelection('Make it a beach.');
     const visionRewrite = requests.shift();
     check(visionRewrite.input.selected === 'coast' && visionRewrite.input.promptimages.join(',') === 'inputs/second.png'
         && !('initimage' in visionRewrite.input || 'videoendimage' in visionRewrite.input), 'rewrite skips video and disabled frames');
     visionRewrite.reply({ completion: 'beach' });
-    key('Tab');
+    apply.click();
     check(box.value === 'a beach', 'image-guided rewrite');
     edit('a scene', 7);
     await wait();
@@ -416,9 +469,7 @@ async function run() {
     const editInstruction = document.getElementById('pp_edit_instruction');
     const autoApply = document.getElementById('pp_edit_auto_apply');
     const submit = document.getElementById('pp_edit_submit');
-    const apply = document.getElementById('pp_edit_apply');
     const discard = document.getElementById('pp_edit_discard');
-    const edited = document.getElementById('pp_edit_result');
     const editStatus = document.getElementById('pp_edit_status');
     const original = 'A woman in a garden.\nThe woman smiles. <lora:portrait:0.8>';
     const replacement = 'Susan in a garden.\nSusan smiles. <lora:portrait:0.8>';
@@ -450,7 +501,8 @@ async function run() {
     check(!group.checked, 'manual submissions work without enabling suggestions');
     group.click();
     check(!autoApply.checked && document.activeElement === apply, 'manual review defaults to keyboard-ready Apply');
-    check(edited.value === replacement && !edited.hidden && !apply.hidden && box.value === original,
+    check(review.open && edited.textContent === replacement && oldText.textContent === original
+        && edited.querySelector('ins') && oldText.querySelector('del') && !apply.hidden && box.value === original,
         'full multiline replacement remains a preview until Apply');
     box.focus();
     box.setSelectionRange(0, 0);
@@ -461,7 +513,14 @@ async function run() {
     editInstruction.focus();
     const background = startPromptEdit();
     background.reply({ completion: replacement + '\nBackground: a colorful bedroom.' });
-    discard.click();
+    check(reviewSubmit.textContent === 'Regenerate', 'whole prompt offers regeneration');
+    reviewSubmit.click();
+    const regenerated = requests.shift();
+    check(regenerated.input.context === replacement && regenerated.input.editInstruction === background.input.editInstruction,
+        'full regeneration uses the original prompt and instructions');
+    review.click();
+    regenerated.reply({ completion: replacement + '\nStale.' });
+    check(!review.open, 'backdrop cancellation ignores regeneration reply');
     check(box.value === replacement && edited.hidden && !submit.disabled, 'Discard leaves the prompt unchanged');
 
     let shortcuts = 0;
@@ -530,7 +589,7 @@ async function run() {
     check(requests.length === 1 && requests[0].input.context === nextOriginal, 'queued edit runs after the old job finishes');
     requests.shift().reply({ completion: nextOriginal + '\nColorful bedroom.' });
     check(!edited.hidden, 'new edit preview survives obsolete completion');
-    discard.click();
+    reviewCancel.click();
 
     box.focus();
     edit('A woman.', 8);
@@ -543,7 +602,7 @@ async function run() {
     automatic.reply({ completion: 'at sunset' });
     check(requests.length === 1 && requests[0].input.context === 'A woman.', 'manual request follows suggestion without changing prompt');
     requests.shift().reply({ completion: 'Susan.' });
-    check(box.value === 'A woman.' && edited.value === 'Susan.', 'queued manual request previews normally');
+    check(box.value === 'A woman.' && edited.textContent === 'Susan.', 'queued manual request previews normally');
     imageJobs(1);
     await wait();
     check(edited.hidden && submit.disabled && group.checked, 'image generation invalidates previews even without prompt focus');
@@ -560,7 +619,7 @@ async function run() {
     document.getElementById('input_ppsystemprompt').dispatchEvent(new Event('change'));
     disabledEdit.reply({ completion: 'Independent edit.' });
     check(!edited.hidden && !group.checked, 'suggestion settings and switch leave in-flight edits intact');
-    discard.click();
+    reviewCancel.click();
     const rebuilding = startPromptEdit();
     postParamBuildSteps.forEach(step => step());
     rebuilding.reply({ completion: 'Obsolete after rebuild.' });
@@ -609,7 +668,7 @@ async function run() {
         && describe.input.editInstruction.includes('Describe') && describe.input.context === '', 'image-only description request');
     describe.reply({ completion: 'A dog sits in the foreground.' });
     check(!edited.hidden && box.value === '  ', 'image description uses the existing preview');
-    discard.click();
+    reviewCancel.click();
     instruction('Focus on the dog.');
     const withReference = startPromptEdit();
     check(withReference.input.editInstruction === 'Focus on the dog.', 'optional description instructions are sent');

@@ -53,10 +53,11 @@ class PromptEditor {
             if (this.suffix) {
                 this.accept();
             }
-            else if (this.start != this.end && this.eligible()) {
-                this.showPreview('Rewriting...', true);
-                this.pending = true;
-                this.request();
+            else if (this.start != this.end && this.matchesEdit() && !this.promptEdit && !num_waiting_gens && !promptTabComplete.popover) {
+                this.clear();
+                this.promptEdit = { original: this.original, selection: { start: this.start, end: this.end }, instruction: '' };
+                this.review.render(this.promptEdit);
+                this.updateEditControls();
             }
         });
         getRequiredElementById('alt_prompt_region').append(this.preview);
@@ -109,7 +110,7 @@ class PromptEditor {
             this.schedule();
         });
         this.box.addEventListener('selectionchange', () => {
-            if (this.enabled && !this.composing && !this.matchesEdit()) {
+            if (!this.composing && !this.matchesEdit()) {
                 this.schedule();
             }
         });
@@ -218,38 +219,33 @@ class PromptEditor {
                 <label><input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits</label>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
-                    <button type="button" class="basic-button" id="pp_edit_apply" hidden>Apply</button>
-                    <button type="button" class="basic-button" id="pp_edit_discard" hidden>Discard</button>
+                    <button type="button" class="basic-button" id="pp_edit_discard" hidden>Cancel</button>
                 </div>
-                <span id="pp_edit_status" role="status" aria-live="polite"></span>
-                <textarea id="pp_edit_result" class="auto-text auto-text-block" rows="8" readonly hidden
-                    aria-label="Edited prompt preview"></textarea>`;
+                <span id="pp_edit_status" role="status" aria-live="polite"></span>`;
             this.editInstruction = this.editPanel.querySelector('#pp_edit_instruction');
             this.editAutoApply = this.editPanel.querySelector('#pp_edit_auto_apply');
             this.editSubmit = this.editPanel.querySelector('#pp_edit_submit');
-            this.editApply = this.editPanel.querySelector('#pp_edit_apply');
+            this.review = new PromptEditReview(this);
             this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
-            this.editResult = this.editPanel.querySelector('#pp_edit_result');
             this.bindReferenceImage();
             this.editInstruction.addEventListener('input', () => {
                 this.discardPromptEdit('Prompt edit discarded because edit instructions changed.');
                 this.updateEditControls();
             });
             window.addEventListener('keydown', e => {
-                if (e.target != this.editInstruction || document.activeElement != this.editInstruction
+                if ((e.target != this.editInstruction && e.target != this.review.instruction) || document.activeElement != e.target
                     || e.key != 'Enter' || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.isComposing) {
                     return;
                 }
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 if (!e.repeat) {
-                    this.editSubmit.click();
+                    (e.target == this.editInstruction ? this.editSubmit : this.review.submit).click();
                 }
             }, true);
             this.editSubmit.addEventListener('click', () => this.submitPromptEdit());
             this.editDiscard.addEventListener('click', () => this.discardPromptEdit('Prompt edit discarded.'));
-            this.editApply.addEventListener('click', () => this.applyPromptEdit());
         }
         section.append(this.editPanel);
         this.updateEditControls();
@@ -331,10 +327,10 @@ class PromptEditor {
             this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
             return;
         }
-        let text = this.promptEdit.completion;
+        let { completion, selection } = this.promptEdit;
         this.discardPromptEdit('Edited prompt applied.');
         this.clear();
-        this.box.setRangeText(text, 0, this.box.value.length, 'end');
+        this.box.setRangeText(completion, selection?.start ?? 0, selection?.end ?? this.box.value.length, 'end');
         triggerChangeFor(this.box);
     }
 
@@ -352,15 +348,13 @@ class PromptEditor {
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
             : 'Describe a new prompt if the positive prompt is empty, or request changes to it.';
-        this.editApply.hidden = !this.promptEdit?.completion;
-        this.editDiscard.hidden = !this.promptEdit;
-        this.editResult.hidden = !this.promptEdit?.completion;
+        this.editDiscard.hidden = !this.promptEdit || this.review.dialog.open;
     }
 
     discardPromptEdit(message) {
         if (this.promptEdit) {
             this.promptEdit = null;
-            this.editResult.value = '';
+            this.review.close();
             this.editStatus.textContent = message;
         }
         this.updateEditControls();
@@ -368,13 +362,37 @@ class PromptEditor {
 
     promptEditIsCurrent() {
         return this.promptEdit && this.editPanel.isConnected && num_waiting_gens == 0
-            && this.promptEdit.original == this.box.value && this.promptEdit.instruction == this.editInstruction.value.trim();
+            && this.promptEdit.original == this.box.value
+            && (!!this.promptEdit.selection || this.promptEdit.instruction == this.editInstruction.value.trim());
     }
 
     reportEditError(error) {
+        if (this.review?.dialog.open && this.promptEdit) {
+            this.promptEdit.running = this.promptEdit.pending = false;
+            this.review.render(this.promptEdit, error);
+            return;
+        }
         this.discardPromptEdit(error);
         this.editStatus.textContent = error;
         showError(error);
+    }
+
+    submitReview() {
+        let edit = this.promptEdit;
+        if (!this.promptEditIsCurrent()) {
+            this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
+            return;
+        }
+        if (edit.selection) {
+            edit.instruction = this.review.instruction.value.trim();
+            if (!edit.instruction) {
+                return;
+            }
+        }
+        edit.pending = true;
+        edit.completion = null;
+        this.review.render(edit, 'Generating changes...');
+        this.request();
     }
 
     submitPromptEdit() {
@@ -407,17 +425,26 @@ class PromptEditor {
             input.ppuseimages = true;
             input.promptimages = [this.referenceImage, ...(input.promptimages || [])];
         }
-        if (this.describingImage && !input.promptimages?.length && !input.initimage && !input.videoendimage) {
+        let describing = !edit.selection && this.describingImage;
+        if (describing && !input.promptimages?.length && !input.initimage && !input.videoendimage) {
             this.reportEditError('Image-to-Text requires a reference image.');
             return;
         }
         edit.pending = false;
+        edit.running = true;
         this.busy = true;
-        this.editStatus.textContent = this.describingImage ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
-        let context = this.describingImage ? '' : edit.original;
+        this.editStatus.textContent = describing ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
+        let context = describing || edit.selection ? '' : edit.original;
+        let original = edit.original;
+        if (edit.selection) {
+            let { start, end } = edit.selection;
+            original = edit.original.slice(start, end);
+            input.selected = original;
+        }
         let editInstruction = edit.instruction || 'Describe the reference image in detail.';
         genericRequest('PromptPredictComplete', { ...input, context, editInstruction }, data => {
             this.busy = false;
+            edit.running = false;
             this.syncGeneration();
             if (this.promptEdit == edit && this.promptEditIsCurrent()) {
                 if (data.generation_active) {
@@ -425,27 +452,30 @@ class PromptEditor {
                     reviseStatusBar();
                 }
                 else if (data.interrupted) {
-                    this.discardPromptEdit('Prompt editing interrupted. Submit again to retry.');
+                    this.retryOrDismiss('Prompt editing interrupted. Submit again to retry.');
                 }
                 else {
                     let text = data.completion?.trim();
                     let tags = value => JSON.stringify(value.match(/<[^>]*>/g) || []);
-                    if (!text || text.length > 8192 || tags(text) != tags(edit.original)) {
+                    if (text && edit.selection) {
+                        text = original.match(/^\s*/)[0] + text + original.match(/\s*$/)[0];
+                    }
+                    if (!text || edit.original.length - original.length + text.length > 8192
+                        || (edit.selection ? /[<>]/.test(text) : tags(text) != tags(original))) {
                         this.reportEditError('The edited prompt is empty, exceeds 8192 characters, or changes prompt tags. Try different edit instructions.');
                     }
-                    else if (text == edit.original.trim()) {
-                        this.discardPromptEdit('No changes returned. Try different edit instructions.');
+                    else if (text.trim() == original.trim()) {
+                        this.retryOrDismiss('No changes returned. Try different edit instructions.');
                     }
                     else {
                         edit.completion = text;
-                        if (this.editAutoApply.checked) {
+                        if (!edit.selection && this.editAutoApply.checked) {
                             this.applyPromptEdit();
                         }
                         else {
-                            this.editResult.value = text;
-                            this.editStatus.textContent = 'Review the edited prompt, then Apply or Discard.';
+                            this.editStatus.textContent = 'Review the proposed changes.';
+                            this.review.render(edit);
                             this.updateEditControls();
-                            this.editApply.focus();
                         }
                     }
                 }
@@ -462,6 +492,15 @@ class PromptEditor {
             }
             this.request();
         });
+    }
+
+    retryOrDismiss(message) {
+        if (this.review.dialog.open) {
+            this.review.render(this.promptEdit, message);
+        }
+        else {
+            this.discardPromptEdit(message);
+        }
     }
 
     get enabled() {
@@ -484,7 +523,7 @@ class PromptEditor {
             this.discardPromptEdit('Prompt editing paused during image generation. Submit again when it finishes.');
         }
         this.updateEditControls();
-        if (!this.enabled || document.activeElement != this.box) {
+        if ((!this.enabled && this.box.selectionStart == this.box.selectionEnd) || document.activeElement != this.box) {
             return;
         }
         if (num_waiting_gens > 0) {
@@ -518,7 +557,8 @@ class PromptEditor {
         this.original = this.box.value;
         this.start = this.box.selectionStart;
         this.end = this.box.selectionEnd;
-        if (!this.enabled || this.composing || this.promptEdit || document.activeElement != this.box) {
+        if (!this.editPanel?.isConnected || (!this.enabled && this.start == this.end)
+            || this.composing || this.promptEdit || document.activeElement != this.box) {
             return;
         }
         if (num_waiting_gens > 0) {
@@ -535,7 +575,7 @@ class PromptEditor {
         }
         if (selected) {
             if (selected.trim() && !promptTabComplete.popover) {
-                this.showPreview('Rewrite');
+                this.showPreview('Edit Selection');
             }
             return;
         }
@@ -639,10 +679,9 @@ class PromptEditor {
         this.pending = false;
         let before = this.original.slice(0, this.start);
         let after = this.original.slice(this.end);
-        let selected = this.original.slice(this.start, this.end);
         let context = before.replace(/<[^>]*>/g, ' ');
         let following = after.replace(/<[^>]*>/g, ' ');
-        if (!context.trim() && !following.trim() && !selected.trim()) {
+        if (!context.trim() && !following.trim()) {
             return;
         }
         let input = this.predictionInput(error => this.fail(error));
@@ -650,7 +689,7 @@ class PromptEditor {
             return;
         }
         input.context = context;
-        input.selected = selected;
+        input.selected = '';
         input.after = following;
         let revision = this.revision;
         this.busy = true;
@@ -671,25 +710,14 @@ class PromptEditor {
                 if (prefix && text.startsWith(prefix) && /^[\s,.;:!?]/.test(text.slice(prefix.length))) {
                     text = text.slice(prefix.length).trim();
                 }
-                if (ending && !selected) {
+                if (ending) {
                     text = this.trimUpcomingText(text, ending);
                 }
-                else if (ending && text.endsWith(ending) && /[\s,.;:!?]$/.test(text.slice(0, -ending.length))) {
-                    text = text.slice(0, -ending.length).trim();
-                }
-                if (text && text != prefix && text != ending && text != selected.trim() && !/[<>]/.test(text)) {
-                    if (selected) {
-                        this.suffix = selected.match(/^\s*/)[0] + text + selected.match(/\s*$/)[0];
-                    }
-                    else {
-                        let left = !before || /[\s([{]$/.test(before) || /^[,.;:!?)]/.test(text) ? '' : ' ';
-                        let right = !after || /^[\s,.;:!?)\]}]/.test(after) ? '' : ' ';
-                        this.suffix = left + text + right;
-                    }
+                if (text && text != prefix && text != ending && !/[<>]/.test(text)) {
+                    let left = !before || /[\s([{]$/.test(before) || /^[,.;:!?)]/.test(text) ? '' : ' ';
+                    let right = !after || /^[\s,.;:!?)\]}]/.test(after) ? '' : ' ';
+                    this.suffix = left + text + right;
                     this.render();
-                }
-                else if (selected) {
-                    this.showPreview(data.interrupted ? 'Rewrite' : 'No new wording. Retry rewrite');
                 }
             }
             this.request();
@@ -711,7 +739,7 @@ class PromptEditor {
             return;
         }
         if (this.start != this.original.length) {
-            this.showPreview(`Tab to ${this.start == this.end ? 'insert' : 'replace'}: ${this.suffix}`);
+            this.showPreview(`Tab to insert: ${this.suffix}`);
             return;
         }
         let box = this.box;

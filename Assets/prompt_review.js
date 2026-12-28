@@ -1,0 +1,161 @@
+/** A local word diff keeps prompt text out of HTML and preserves its exact spacing. */
+function renderPromptDiff(left, right, original, proposed) {
+    let tokenize = text => text.match(/[\p{L}\p{M}\p{N}_]+|\s+|[^\s]/gu) || [];
+    let a = tokenize(original);
+    let b = tokenize(proposed);
+    let start = 0;
+    while (start < a.length && a[start] == b[start]) {
+        start++;
+    }
+    let endA = a.length, endB = b.length;
+    while (endA > start && endB > start && a[endA - 1] == b[endB - 1]) {
+        endA--;
+        endB--;
+    }
+    let prefix = a.slice(0, start).join('');
+    left.textContent = right.textContent = prefix;
+    let width = endB - start + 1;
+    let size = width * (endA - start + 1);
+    // Bound the LCS table for punctuation-heavy prompts. Highlight the changed block if too large.
+    let lengths = size <= 4000000 ? new Uint16Array(size) : null;
+    if (lengths) {
+        for (let i = endA - 1; i >= start; i--) {
+            for (let j = endB - 1; j >= start; j--) {
+                let k = (i - start) * width + j - start;
+                lengths[k] = a[i] == b[j] ? 1 + lengths[k + width + 1] : Math.max(lengths[k + width], lengths[k + 1]);
+            }
+        }
+    }
+    function change(parent, tag, tokens, from, to) {
+        if (from < to) {
+            let mark = document.createElement(tag);
+            mark.textContent = tokens.slice(from, to).join('');
+            parent.append(mark);
+        }
+    }
+    let i = start, j = start;
+    while (i < endA || j < endB) {
+        let oldI = i, oldJ = j;
+        while (i < endA || j < endB) {
+            if (lengths && i < endA && j < endB && a[i] == b[j]) {
+                break;
+            }
+            let k = (i - start) * width + j - start;
+            if (j == endB || (i < endA && (!lengths || lengths[k + width] >= lengths[k + 1]))) {
+                i++;
+            }
+            else {
+                j++;
+            }
+        }
+        change(left, 'del', a, oldI, i);
+        change(right, 'ins', b, oldJ, j);
+        let match = i;
+        while (i < endA && j < endB && a[i] == b[j]) {
+            i++;
+            j++;
+        }
+        let common = a.slice(match, i).join('');
+        left.append(common);
+        right.append(common);
+    }
+    let suffix = a.slice(endA).join('');
+    left.append(suffix);
+    right.append(suffix);
+}
+
+class PromptEditReview {
+    constructor(editor) {
+        let dialog = this.dialog = document.createElement('dialog');
+        dialog.id = 'pp_review';
+        dialog.setAttribute('aria-labelledby', 'pp_review_title');
+        dialog.innerHTML = `
+            <div class="pp-review-body">
+                <h5 id="pp_review_title"></h5>
+                <label>How should this selection change?
+                    <textarea class="auto-text auto-text-block" rows="2" maxlength="8192"
+                        placeholder="Describe the change, then press Alt+Enter or Submit."></textarea>
+                </label>
+                <div class="pp-diff">
+                    <section><h6>− Original</h6><div id="pp_edit_original"></div></section>
+                    <section><h6>+ Proposed</h6><div id="pp_edit_result"></div></section>
+                </div>
+                <div role="status" aria-live="polite"></div>
+                <div class="pp-prompt-toolbar">
+                    <button type="button" class="basic-button" id="pp_review_submit">Submit</button>
+                    <button type="button" class="basic-button" id="pp_edit_apply">Accept</button>
+                    <button type="button" class="basic-button" id="pp_review_cancel">Cancel</button>
+                </div>
+            </div>`;
+        document.body.append(dialog);
+        this.instruction = dialog.querySelector('textarea');
+        this.original = dialog.querySelector('#pp_edit_original');
+        this.result = dialog.querySelector('#pp_edit_result');
+        this.status = dialog.querySelector('[role=status]');
+        this.submit = dialog.querySelector('#pp_review_submit');
+        this.accept = dialog.querySelector('#pp_edit_apply');
+        this.result.hidden = this.accept.hidden = true;
+        let cancel = () => editor.discardPromptEdit('Prompt edit cancelled.');
+        dialog.querySelector('#pp_review_cancel').onclick = cancel;
+        dialog.addEventListener('keydown', e => {
+            if (e.key == 'Escape' && !e.isComposing) {
+                e.preventDefault();
+                e.stopPropagation();
+                cancel();
+            }
+        });
+        dialog.addEventListener('cancel', e => {
+            e.preventDefault();
+            cancel();
+        });
+        dialog.addEventListener('click', e => {
+            if (e.target == dialog) {
+                cancel();
+            }
+        });
+        this.accept.onclick = () => editor.applyPromptEdit();
+        this.submit.onclick = () => editor.submitReview();
+        this.instruction.oninput = () => {
+            let edit = editor.promptEdit;
+            edit.completion = null;
+            this.render(edit);
+        };
+    }
+
+    render(edit, message = '') {
+        let selection = edit.selection;
+        let original = selection ? edit.original.slice(selection.start, selection.end) : edit.original;
+        let ready = !!edit.completion;
+        let busy = !!(edit.pending || edit.running);
+        this.dialog.querySelector('h5').textContent = selection ? 'Edit Selection' : 'Review prompt';
+        this.instruction.parentElement.hidden = !selection;
+        this.instruction.disabled = busy;
+        this.submit.textContent = ready || !selection ? 'Regenerate' : 'Submit';
+        this.submit.disabled = busy || (!!selection && !this.instruction.value.trim());
+        this.accept.hidden = this.result.hidden = !ready;
+        this.status.textContent = message;
+        if (ready) {
+            renderPromptDiff(this.original, this.result, original, edit.completion);
+            this.original.closest('.pp-diff').scrollTop = 0;
+        }
+        else {
+            this.original.textContent = original;
+            this.result.textContent = '';
+        }
+        if (!this.dialog.open) {
+            this.dialog.showModal();
+        }
+        if (ready) {
+            this.accept.focus();
+        }
+        else if (selection && !busy) {
+            this.instruction.focus();
+        }
+    }
+
+    close() {
+        this.dialog.close();
+        this.instruction.value = this.original.textContent = this.result.textContent = '';
+        this.result.hidden = this.accept.hidden = true;
+    }
+}

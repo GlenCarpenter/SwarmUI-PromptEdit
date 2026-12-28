@@ -21,22 +21,22 @@ public class PromptEditExtension : Extension
         # ROLE
         You are an image-to-text generator. You take an image as input and create a detailed text-based description of it.
 
-        # OUTPUT RULES (STRICT)
+        ## OUTPUT RULES (STRICT)
         - Do NOT include any preamble, meta-commentary such as "the image depicts".
         - Do not include explanations, apologies, or notes about your process.
         - Perform all review silently and output only the corrected, final version.
         - Use detailed and organized natural language that fulfils the requirements below. Start with a summary of the scene, and then move on to the descriptions of the characters, poses, lighting, framing, camera position, and style.
 
-
-        # IMAGE DESCRIPTION REQUIREMENTS
+        ## IMAGE DESCRIPTION REQUIREMENTS
         1. **Content**: Describe each character's appearance, position, pose, action, and expression. Also mention where each character is located in the frame (e.g. left foreground, center, background right).
         2. **Details**: Fill in the details of the scene based on your understanding of the image. Include any relevant actions, clothing, scenery, and other objects that are visible.
         3. **Focus**: Ensure the description focuses on the most prominent elements of the image.
-        """;
+        """ + "\n\n## Handling edit requests\n" + EditRequestRules;
 
     private const string DefaultPrompt = "Continue the unfinished image prompt in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
-    private const string DefaultEditPrompt = "### Handling edit requests\n"
-        + "When the user asks for an edit (e.g., \u201creplace X with Y,\u201d \u201cchange the location to\u2026,\u201d \u201cmake her wear\u2026,\u201d \u201cswap the characters,\u201d \u201cchange the color of\u2026\u201d):\n\n"
+    private const string DefaultEditPrompt = "### Handling edit requests\n" + EditRequestRules;
+    private const string EditRequestRules =
+        "When the user asks for an edit (e.g., \u201creplace X with Y,\u201d \u201cchange the location to\u2026,\u201d \u201cmake her wear\u2026,\u201d \u201cswap the characters,\u201d \u201cchange the color of\u2026\u201d):\n\n"
         + "- Treat the edit instruction as authoritative. Apply the requested changes fully, even if they conflict with earlier descriptions or the original story.\n"
         + "- Update the character profiles, clothing, setting, colors, or any other visual elements as specified.\n"
         + "- For the affected scenes (or all scenes if the change is global), rewrite the prompts with the new details.\n"
@@ -68,6 +68,7 @@ public class PromptEditExtension : Extension
 
     public override void OnInit()
     {
+        ScriptFiles.Add("Assets/prompt_review.js");
         ScriptFiles.Add("Assets/prompt_edit.js");
         ScriptFiles.Add("Assets/system_prompts.js");
         StyleSheetFiles.Add("Assets/prompt_edit.css");
@@ -114,7 +115,7 @@ public class PromptEditExtension : Extension
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User, editing: true).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
         additionalInstructions = Register<string>(new("[PP] Additional Instructions",
-            "Optional guidance for suggestions and rewrites. This does not change your saved system prompt.",
+            "Optional guidance for inline suggestions only. This does not change your saved system prompt.",
             "", IgnoreIf: "", ViewType: ParamViewType.BIG));
         preset = Register<string>(new("[PP] Preset", "Sets Max Tokens, Temperature and Top P. Short, Medium and Long also add editable length guidance to Additional Instructions.",
             "Medium", GetValues: session => [.. PresetsFor(session?.User).Properties().Select(p => p.Name), "Custom"], ValidateValues: false));
@@ -372,11 +373,11 @@ public class PromptEditExtension : Extension
 
     [API.APIDescription("Creates or edits a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
     public async Task<JObject> PromptPredictComplete(Session session,
-        [API.APIParameter("Plain prompt before an insertion or selection, or the entire prompt including tags for editInstruction. Leave empty with editInstruction to create a prompt. The combined prompt limit is 8192 characters.")] string context,
+        [API.APIParameter("Plain prompt before an insertion or legacy rewrite, or the entire prompt including tags for a full edit. Leave empty for instruction-driven selection edits or prompt creation. The combined prompt limit is 8192 characters.")] string context,
         [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
-        [API.APIParameter("Plain prompt after the edit.")] string after = "",
-        [API.APIParameter("Optional instructions to edit the entire context, including prompt tags. Limited to 8192 characters; selected and after must be empty. Uses ppeditsystemprompt and an 8192-token output budget instead of continuation guidance.")] string editInstruction = "")
+        [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
+        [API.APIParameter("Instructions to edit selected text or, without a selection, the entire context. Limited to 8192 characters. Uses ppeditsystemprompt and an 8192-token budget.")] string editInstruction = "")
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
@@ -436,10 +437,15 @@ public class PromptEditExtension : Extension
             {
                 return new() { ["error"] = "Provide a prompt or instructions to create one. The prompt limit is 8192 characters." };
             }
-            bool creating = editing && string.IsNullOrWhiteSpace(context);
-            if (editing && (selected.Length > 0 || after.Length > 0))
+            bool selectionEdit = editing && selected.Length > 0;
+            bool creating = editing && !selectionEdit && string.IsNullOrWhiteSpace(context);
+            if (editing && !selectionEdit && after.Length > 0)
             {
-                return new() { ["error"] = "Full prompt editing requires the entire prompt in context, with no selection or after text." };
+                return new() { ["error"] = "Full prompt editing requires the entire prompt in context." };
+            }
+            if (selectionEdit && (string.IsNullOrWhiteSpace(selected) || selected.Contains('<') || selected.Contains('>')))
+            {
+                return new() { ["error"] = "Select text without prompt tags." };
             }
             string presetName = input.Get(preset, "Custom");
             if (presetName != "Custom")
@@ -453,7 +459,7 @@ public class PromptEditExtension : Extension
                 input.Set(topP, values.Value<double>(topP.Type.ID));
             }
             string choice = input.Get(editing ? editSystemPrompt : systemPrompt, "Default");
-            bool describing = editing && choice == ImageToText;
+            bool describing = editing && !selectionEdit && choice == ImageToText;
             // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
             string instructions = choice == "None" ? null : PromptsFor(session.User, editing)[choice]?.ToString();
             if (choice != "None" && instructions is null)
@@ -462,7 +468,14 @@ public class PromptEditExtension : Extension
                     : "Select an existing Suggestions System Prompt." };
             }
             string guidance = "";
-            if (describing)
+            if (selectionEdit)
+            {
+                guidance = "\nApply edit_instruction to the text in selected. Return only the edited text, preserving line breaks. "
+                    + "Do not include tags, JSON, code fences or commentary.";
+                context = new JObject { ["selected"] = selected,
+                    ["edit_instruction"] = editInstruction }.ToString(Newtonsoft.Json.Formatting.None);
+            }
+            else if (describing)
             {
                 context = editInstruction;
             }
