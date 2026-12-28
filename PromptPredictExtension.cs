@@ -15,6 +15,8 @@ namespace PromptPredict;
 public class PromptPredictExtension : Extension
 {
     private const string UseModelEncoder = "default";
+    private const string ProgressKey = "pp_text_progress";
+
     private static string DefaultPrompt(string length = null)
     {
         string target = length switch
@@ -27,7 +29,9 @@ public class PromptPredictExtension : Extension
     }
     private static readonly PermInfo EditPrompts = Permissions.Register(new("prompt_predict_edit_system_prompts",
         "[Prompt Predict] Edit System Prompts", "Manage your own Prompt Predict system prompts.", PermissionDefault.USER, Permissions.GroupUser));
-    private static readonly object PromptWriteLock = new();
+    private static readonly PermInfo EditPresets = Permissions.Register(new("prompt_predict_edit_presets",
+        "[Prompt Predict] Edit Presets", "Manage your own Prompt Predict sampling presets.", PermissionDefault.USER, Permissions.GroupUser));
+    private static readonly object LibraryWriteLock = new();
 
     /// <summary>Prediction controls, separate from optional image inputs.</summary>
     private readonly List<T2IParamType> settings = [];
@@ -36,7 +40,7 @@ public class PromptPredictExtension : Extension
     private readonly ConcurrentDictionary<string, bool> encoderTypes = new();
 
     /// <summary>Encoder selection and prediction instructions.</summary>
-    private T2IRegisteredParam<string> model, encoderType, systemPrompt;
+    private T2IRegisteredParam<string> model, encoderType, systemPrompt, preset;
 
     /// <summary>Sampling limits. Output is measured in tokens.</summary>
     private T2IRegisteredParam<int> topK, maxTokens;
@@ -56,6 +60,10 @@ public class PromptPredictExtension : Extension
         API.RegisterAPICall(PromptPredictListSystemPrompts, false, Permissions.BasicImageGeneration);
         API.RegisterAPICall(PromptPredictSaveSystemPrompt, true, EditPrompts);
         API.RegisterAPICall(PromptPredictDeleteSystemPrompt, true, EditPrompts);
+        API.RegisterAPICall(PromptPredictListPresets, false, Permissions.BasicImageGeneration);
+        API.RegisterAPICall(PromptPredictSavePreset, true, EditPresets);
+        API.RegisterAPICall(PromptPredictDeletePreset, true, EditPresets);
+        ComfyUIAPIAbstractBackend.AltCustomMetadataHandlers.Add((_, key, _) => key == ProgressKey);
         ComfyUIBackendExtension.RawObjectInfoParsers.Add(raw =>
         {
             if (ComfyUIBackendExtension.TryGetRequiredInputs(raw, "CLIPLoader", "type", out JToken types))
@@ -85,6 +93,8 @@ public class PromptPredictExtension : Extension
         systemPrompt = Register<string>(new("[PP] System Prompt", "Choose a saved prompt or None for the model's own template. Use Edit to manage your prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
+        preset = Register<string>(new("[PP] Preset", "Sets Max Tokens, Temperature and Top P. Choose Custom to keep manual values, or Edit to save a preset.",
+            "Medium", GetValues: session => [.. PresetsFor(session?.User).Properties().Select(p => p.Name), "Custom"], ValidateValues: false));
         temperature = Register<double>(new("[PP] Temperature", "", "0.45", Min: 0.01, Max: 2, Step: 0.01));
         topK = Register<int>(new("[PP] Top K", "", "40", Min: 0, Max: 1000));
         topP = Register<double>(new("[PP] Top P", "", "0.9", Min: 0, Max: 1, Step: 0.01));
@@ -95,15 +105,15 @@ public class PromptPredictExtension : Extension
         thinking = Register<bool>(new("[PP] Thinking", "", "false"));
     }
 
-    private static JObject ReadPrompts(User user)
+    private static JObject ReadLibrary(User user, string key)
     {
-        string stored = user?.GetGenericData("PromptPredict", "system_prompts");
+        string stored = user?.GetGenericData("PromptPredict", key);
         return string.IsNullOrWhiteSpace(stored) ? new JObject() : JObject.Parse(stored);
     }
 
     private static JObject PromptsFor(User user, string length = null)
     {
-        JObject prompts = ReadPrompts(user);
+        JObject prompts = ReadLibrary(user, "system_prompts");
         prompts["Default"] ??= DefaultPrompt(length);
         return prompts;
     }
@@ -113,18 +123,29 @@ public class PromptPredictExtension : Extension
         return Task.FromResult(new JObject { ["prompts"] = PromptsFor(session.User) });
     }
 
-    private static Task<JObject> UpdatePrompts(Session session, Action<JObject> update)
+    private static Task<JObject> UpdateLibrary(Session session, string key, string name, JToken value, string oldName = "")
     {
         if (Program.NoPersist || !session.User.MayCreateSessions)
         {
-            return Task.FromResult(new JObject { ["error"] = "System prompt storage is disabled for this session." });
+            return Task.FromResult(new JObject { ["error"] = "Prompt Predict storage is disabled for this session." });
         }
-        lock (PromptWriteLock)
+        lock (LibraryWriteLock)
         {
-            JObject prompts = ReadPrompts(session.User);
-            update(prompts);
-            session.User.SaveGenericData("PromptPredict", "system_prompts", prompts.ToString(Newtonsoft.Json.Formatting.None));
-            return PromptPredictListSystemPrompts(session);
+            JObject entries = ReadLibrary(session.User, key);
+            if (value is null)
+            {
+                entries.Remove(name);
+            }
+            else
+            {
+                if (oldName.Length > 0 && oldName != name)
+                {
+                    entries.Remove(oldName);
+                }
+                entries[name] = value;
+            }
+            session.User.SaveGenericData("PromptPredict", key, entries.ToString(Newtonsoft.Json.Formatting.None));
+            return key == "presets" ? PromptPredictListPresets(session) : PromptPredictListSystemPrompts(session);
         }
     }
 
@@ -142,20 +163,63 @@ public class PromptPredictExtension : Extension
         {
             return Task.FromResult(new JObject { ["error"] = "Enter a system prompt of 1 to 8192 characters." });
         }
-        return UpdatePrompts(session, prompts =>
-        {
-            if (oldName.Length > 0 && oldName != name)
-            {
-                prompts.Remove(oldName);
-            }
-            prompts[name] = text;
-        });
+        return UpdateLibrary(session, "system_prompts", name, text, oldName);
     }
 
     public static Task<JObject> PromptPredictDeleteSystemPrompt(Session session,
         [API.APIParameter("Name to delete, or Default to restore the built-in instructions.")] string name)
     {
-        return UpdatePrompts(session, prompts => prompts.Remove(name));
+        return UpdateLibrary(session, "system_prompts", name, null);
+    }
+
+    private static JObject SamplingPreset(int tokens, double temp, double probability) => new()
+    {
+        ["ppmaxtokens"] = tokens, ["pptemperature"] = temp, ["pptopp"] = probability
+    };
+
+    private static JObject PresetsFor(User user)
+    {
+        JObject presets = new()
+        {
+            ["Short"] = SamplingPreset(12, 0.35, 0.85),
+            ["Medium"] = SamplingPreset(24, 0.45, 0.90),
+            ["Long"] = SamplingPreset(64, 0.60, 0.95)
+        };
+        foreach (var entry in ReadLibrary(user, "presets"))
+        {
+            presets[entry.Key] = entry.Value;
+        }
+        return presets;
+    }
+
+    public static Task<JObject> PromptPredictListPresets(Session session)
+    {
+        return Task.FromResult(new JObject { ["presets"] = PresetsFor(session.User) });
+    }
+
+    public static Task<JObject> PromptPredictSavePreset(Session session,
+        [API.APIParameter("Preset name.")] string name,
+        [API.APIParameter("Maximum output tokens.")] int ppmaxtokens,
+        [API.APIParameter("Sampling temperature.")] double pptemperature,
+        [API.APIParameter("Top P probability.")] double pptopp,
+        [API.APIParameter("Previous name when renaming.")] string oldName = "")
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name.Equals("Custom", StringComparison.OrdinalIgnoreCase) || name.Contains("///") || name.Any(char.IsControl))
+        {
+            return Task.FromResult(new JObject { ["error"] = "Enter a preset name other than Custom, without line breaks or ///." });
+        }
+        if (ppmaxtokens is < 1 or > 512 || !(pptemperature >= 0.01 && pptemperature <= 2) || !(pptopp >= 0 && pptopp <= 1))
+        {
+            return Task.FromResult(new JObject { ["error"] = "Use 1-512 max tokens, 0.01-2 temperature and 0-1 top P." });
+        }
+        return UpdateLibrary(session, "presets", name, SamplingPreset(ppmaxtokens, pptemperature, pptopp), oldName);
+    }
+
+    public static Task<JObject> PromptPredictDeletePreset(Session session,
+        [API.APIParameter("Preset to delete or restore to its original settings.")] string name)
+    {
+        return UpdateLibrary(session, "presets", name, null);
     }
 
     private static IEnumerable<string> ModelsFor(Session session)
@@ -308,9 +372,20 @@ public class PromptPredictExtension : Extension
             {
                 return new() { ["error"] = "Prompt Predict requires a prompt of 1 to 8192 characters." };
             }
+            string length = input.Get(preset, "Custom");
+            if (length != "Custom")
+            {
+                if (PresetsFor(session.User)[length] is not JObject values)
+                {
+                    return new() { ["error"] = "Select an existing Prompt Predict preset or Custom." };
+                }
+                input.Set(maxTokens, values.Value<int>(maxTokens.Type.ID));
+                input.Set(temperature, values.Value<double>(temperature.Type.ID));
+                input.Set(topP, values.Value<double>(topP.Type.ID));
+            }
             string choice = input.Get(systemPrompt, "Default");
             // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
-            string instructions = choice == "None" ? null : PromptsFor(session.User, raw["predictionLength"]?.ToString())[choice]?.ToString();
+            string instructions = choice == "None" ? null : PromptsFor(session.User, length)[choice]?.ToString();
             if (choice != "None" && instructions is null)
             {
                 return new() { ["error"] = "Select an existing Prompt Predict system prompt." };
@@ -431,7 +506,9 @@ public class PromptPredictExtension : Extension
                     sampling["image"] = new JArray(batch, 0);
                 }
             }
-            string generated = graph.CreateNode(v2 ? "TextGenerateV2" : "TextGenerate", sampling);
+            // Comfy prefixes streamed text with the node ID. Swarm splits metadata at the first colon.
+            string generated = graph.CreateNode(v2 ? "TextGenerateV2" : "TextGenerate", sampling,
+                id: $"{ProgressKey}:{graph.LastID++}", idMandatory: false);
             // Swarm's text output is scoped to this request; it never enters an image's parameter input.
             graph.CreateNode("SwarmAddSaveMetadataWS", new JObject() { ["key"] = "promptpredict", ["value"] = new JArray(generated, 0) });
             if (session.WaitingGenerations > 0)

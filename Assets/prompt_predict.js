@@ -1,11 +1,5 @@
 /** Previews prompt edits without modifying the generation input until acceptance. */
 class PromptPredict {
-    static presets = {
-        Short: { ppmaxtokens: 12, pptemperature: 0.35, pptopp: 0.85 },
-        Medium: { ppmaxtokens: 24, pptemperature: 0.45, pptopp: 0.90 },
-        Long: { ppmaxtokens: 64, pptemperature: 0.60, pptopp: 0.95 }
-    };
-
     constructor() {
         this.box = getRequiredElementById('alt_prompt_textbox');
         this.revision = 0;
@@ -93,7 +87,7 @@ class PromptPredict {
         this.settings = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptpredict');
         this.group.addEventListener('change', this.onSettingChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
-        for (let id of ['model', 'ppmodel', ...this.encoderOverrides.map(p => p.id)]) {
+        for (let id of ['model', 'ppmodel', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp', ...this.encoderOverrides.map(p => p.id)]) {
             document.getElementById(`input_${id}`)?.addEventListener('change', this.onSettingChange);
             document.getElementById(`input_${id}_toggle`)?.addEventListener('change', this.onSettingChange);
         }
@@ -106,55 +100,10 @@ class PromptPredict {
             }
         }
         let panel = getRequiredElementById('input_group_content_promptpredict');
-        this.bindPresets(panel);
         this.groupObserver.observe(panel, {
             attributes: true, attributeFilter: ['class']
         });
         this.syncGeneration();
-    }
-
-    bindPresets(panel) {
-        if (panel.querySelector('.prompt-predict-presets')) {
-            return;
-        }
-        let row = createDiv(null, 'prompt-predict-presets');
-        row.setAttribute('role', 'group');
-        row.setAttribute('aria-label', 'Prediction length');
-        let ids = Object.keys(PromptPredict.presets.Medium);
-        let update = () => {
-            let active = this.matchPreset(Object.fromEntries(ids.map(id => [id, getRequiredElementById(`input_${id}`).value])));
-            for (let button of row.children) {
-                button.setAttribute('aria-pressed', button.textContent == active);
-            }
-        };
-        for (let id of ids) {
-            let element = getRequiredElementById(`input_${id}`);
-            element.addEventListener('input', update);
-            element.addEventListener('change', update);
-        }
-        for (let [name, values] of Object.entries(PromptPredict.presets)) {
-            let button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'basic-button';
-            button.textContent = name;
-            button.title = `${values.ppmaxtokens} max tokens, temperature ${values.pptemperature}, top P ${values.pptopp}`;
-            button.addEventListener('click', () => {
-                this.onSettingChange();
-                for (let [id, value] of Object.entries(values)) {
-                    let element = getRequiredElementById(`input_${id}`);
-                    element.value = value;
-                    triggerChangeFor(element);
-                }
-            });
-            row.append(button);
-        }
-        panel.prepend(row);
-        update();
-    }
-
-    matchPreset(input) {
-        return Object.keys(PromptPredict.presets).find(name =>
-            Object.entries(PromptPredict.presets[name]).every(([id, value]) => Number(input[id]) == value));
     }
 
     /** Keep the group as the single source of truth, including Swarm's saved toggle. */
@@ -305,7 +254,6 @@ class PromptPredict {
         for (let param of this.settings) {
             input[param.id] = getInputVal(getRequiredElementById(`input_${param.id}`), true);
         }
-        input.predictionLength = this.matchPreset(input);
         if (!input.ppmodel || input.ppmodel == '(None)' || input.ppmodel == 'default') {
             input.ppmodel = 'default';
             input.model = document.getElementById('input_model')?.value;

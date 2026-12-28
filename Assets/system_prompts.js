@@ -1,32 +1,83 @@
-class PromptPredictSystemPrompts {
-    constructor() {
+class PromptPredictEditor {
+    constructor(kind) {
+        this.presets = kind == 'Preset';
+        this.kind = kind;
+        this.key = this.presets ? 'presets' : 'prompts';
+        this.prefix = this.presets ? 'pp_preset' : 'pp_prompt';
+        this.dropdownId = this.presets ? 'input_pppreset' : 'input_ppsystemprompt';
+        this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : ['Default'];
+        this.fields = ['ppmaxtokens', 'pptemperature', 'pptopp'];
         postParamBuildSteps.push(() => this.attach());
     }
 
     attach() {
-        let dropdown = document.getElementById('input_ppsystemprompt');
-        if (!dropdown || document.getElementById('pp_prompt_edit')) {
+        let dropdown = document.getElementById(this.dropdownId);
+        if (!dropdown || document.getElementById(`${this.prefix}_edit`)) {
             return;
         }
+        if (this.presets) {
+            this.bindPresets(dropdown);
+        }
         let edit = document.createElement('button');
-        edit.id = 'pp_prompt_edit';
+        edit.id = `${this.prefix}_edit`;
         edit.type = 'button';
         edit.className = 'basic-button';
         edit.textContent = 'Edit';
-        edit.disabled = !permissions.hasPermission('prompt_predict_edit_system_prompts');
+        edit.disabled = !permissions.hasPermission(this.presets ? 'prompt_predict_edit_presets' : 'prompt_predict_edit_system_prompts');
         if (edit.disabled) {
-            edit.title = 'You do not have permission to edit system prompts.';
+            edit.title = `You do not have permission to edit ${this.presets ? 'presets' : 'system prompts'}.`;
         }
         edit.addEventListener('click', () => {
-            genericRequest('PromptPredictListSystemPrompts', {}, data => {
+            genericRequest(`PromptPredictList${this.kind}s`, {}, data => {
                 if (!this.modal) {
                     this.build();
                 }
-                this.load(data.prompts, dropdown.value);
+                this.load(data[this.key], dropdown.value);
                 $(this.modal).modal('show');
             }, 0, error => this.reportError(error));
         });
         dropdown.after(edit);
+    }
+
+    bindPresets(dropdown) {
+        let controls = this.fields.map(id => getRequiredElementById(`input_${id}`));
+        let matches = values => controls.every((control, i) => Number(control.value) == values[this.fields[i]]);
+        let apply = () => {
+            let values = this.entries?.[dropdown.value];
+            if (!values || dropdown.value == 'Custom' || matches(values)) {
+                return;
+            }
+            for (let [i, control] of controls.entries()) {
+                control.value = values[this.fields[i]];
+            }
+            controls.forEach(control => triggerChangeFor(control));
+        };
+        dropdown.addEventListener('change', apply);
+        let manual = () => {
+            if (dropdown.value != 'Custom' && !matches(this.entries?.[dropdown.value] ?? {})) {
+                dropdown.value = 'Custom';
+                triggerChangeFor(dropdown);
+            }
+        };
+        for (let control of controls) {
+            control.addEventListener('input', manual);
+            control.addEventListener('change', manual);
+        }
+        genericRequest('PromptPredictListPresets', {}, data => {
+            if (!dropdown.isConnected) {
+                return;
+            }
+            this.entries = data.presets;
+            // Preserve numeric settings remembered before the dropdown existed.
+            if (dropdown.value == 'Medium' && !getCookie('lastparam_input_pppreset')
+                && this.fields.some(id => getCookie(`lastparam_input_${id}`)) && !matches(this.entries.Medium)) {
+                dropdown.value = Object.keys(this.entries).find(name => matches(this.entries[name])) ?? 'Custom';
+                triggerChangeFor(dropdown);
+            }
+            else {
+                apply();
+            }
+        }, 0, error => this.reportError(error));
     }
 
     reportError(error) {
@@ -35,42 +86,48 @@ class PromptPredictSystemPrompts {
             showError(error);
         }
         else {
-            console.warn(`Prompt Predict system prompts: ${error}`);
+            console.warn(`Prompt Predict ${this.key}: ${error}`);
         }
     }
 
     build() {
         this.modal = document.createElement('div');
-        this.modal.id = 'pp_prompt_modal';
+        let id = this.prefix;
+        let title = this.presets ? 'Presets' : 'System Prompts';
+        this.modal.id = `${id}_modal`;
         this.modal.className = 'modal';
         this.modal.tabIndex = -1;
-        this.modal.setAttribute('aria-labelledby', 'pp_prompt_title');
+        this.modal.setAttribute('aria-labelledby', `${id}_title`);
         this.modal.innerHTML = `
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title" id="pp_prompt_title">Prompt Predict System Prompts</h5>
+                        <h5 class="modal-title" id="${id}_title">Prompt Predict ${title}</h5>
                     </div>
                     <div class="modal-body">
                         <div class="pp-prompt-toolbar">
-                            <select class="auto-dropdown" aria-label="Saved system prompts"></select>
-                            <button type="button" class="basic-button" id="pp_prompt_new">New</button>
+                            <select class="auto-dropdown" aria-label="Saved ${title}"></select>
+                            <button type="button" class="basic-button" id="${id}_new">New</button>
                             <input class="auto-text" placeholder="Name" aria-label="Name" autocomplete="off">
                         </div>
-                        <textarea class="auto-text auto-text-block" aria-label="System prompt" placeholder="System prompt..." maxlength="8192"></textarea>
+                        ${this.presets ? `
+                            <label>Max Tokens <input class="auto-text" name="ppmaxtokens" type="number" min="1" max="512" required></label>
+                            <label>Temperature <input class="auto-text" name="pptemperature" type="number" min="0.01" max="2" step="0.01" required></label>
+                            <label>Top P <input class="auto-text" name="pptopp" type="number" min="0" max="1" step="0.01" required></label>`
+                            : '<textarea class="auto-text auto-text-block" aria-label="System prompt" placeholder="System prompt..." maxlength="8192"></textarea>'}
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="basic-button btn btn-primary" id="pp_prompt_save">Save</button>
-                        <button type="button" class="basic-button btn btn-secondary" id="pp_prompt_delete"></button>
-                        <button type="button" class="basic-button btn btn-secondary" id="pp_prompt_close">Close</button>
+                        <button type="button" class="basic-button btn btn-primary" id="${id}_save">Save</button>
+                        <button type="button" class="basic-button btn btn-secondary" id="${id}_delete"></button>
+                        <button type="button" class="basic-button btn btn-secondary" id="${id}_close">Close</button>
                     </div>
                 </div>
             </div>`;
         document.body.append(this.modal);
         this.list = this.modal.querySelector('select');
         this.name = this.modal.querySelector('input');
-        this.text = this.modal.querySelector('textarea');
-        this.remove = this.modal.querySelector('#pp_prompt_delete');
+        this.inputs = this.modal.querySelectorAll('textarea, input[type=number]');
+        this.remove = this.modal.querySelector(`#${id}_delete`);
         this.list.addEventListener('change', () => {
             if (this.canDiscard()) {
                 this.select(this.list.value);
@@ -79,26 +136,30 @@ class PromptPredictSystemPrompts {
                 this.list.value = this.selected;
             }
         });
-        this.modal.querySelector('#pp_prompt_new').onclick = () => {
+        this.modal.querySelector(`#${id}_new`).onclick = () => {
             if (this.canDiscard()) {
                 this.select('');
                 this.name.focus();
             }
         };
-        this.modal.querySelector('#pp_prompt_save').onclick = () => {
+        this.modal.querySelector(`#${id}_save`).onclick = () => {
             let name = this.name.value.trim();
-            if (name != this.selected && Object.hasOwn(this.prompts, name) && !confirm(`Overwrite '${name}'?`)) {
+            if (![...this.inputs].every(input => input.reportValidity())) {
                 return;
             }
-            this.update('PromptPredictSaveSystemPrompt', { name, text: this.text.value, oldName: this.selected });
+            if (name != this.selected && Object.hasOwn(this.entries, name) && !confirm(`Overwrite '${name}'?`)) {
+                return;
+            }
+            let values = Object.fromEntries([...this.inputs].map(input => [input.name || 'text', input.value]));
+            this.update(`PromptPredictSave${this.kind}`, { name, ...values, oldName: this.selected });
         };
         this.remove.onclick = () => {
             let name = this.selected;
-            if (confirm(name == 'Default' ? 'Restore the original Default system prompt?' : `Delete '${name}'?`)) {
-                this.update('PromptPredictDeleteSystemPrompt', { name });
+            if (confirm(this.builtins.includes(name) ? `Restore the original '${name}'?` : `Delete '${name}'?`)) {
+                this.update(`PromptPredictDelete${this.kind}`, { name });
             }
         };
-        this.modal.querySelector('#pp_prompt_close').onclick = () => $(this.modal).modal('hide');
+        this.modal.querySelector(`#${id}_close`).onclick = () => $(this.modal).modal('hide');
         this.modal.addEventListener('hide.bs.modal', event => {
             if (this.saving || !this.canDiscard()) {
                 event.preventDefault();
@@ -107,27 +168,34 @@ class PromptPredictSystemPrompts {
     }
 
     canDiscard() {
-        return (this.name.value.trim() == this.selected && this.text.value == this.originalText)
-            || confirm('Discard your unsaved changes to this system prompt?');
+        return (this.name.value.trim() == this.selected && [...this.inputs].every(input => input.value == input.defaultValue))
+            || confirm('Discard your unsaved changes?');
     }
 
-    load(prompts, name) {
-        this.prompts = prompts;
+    load(entries, name) {
+        this.entries = entries;
         let placeholder = new Option('(new)', '');
         placeholder.hidden = placeholder.disabled = true;
         this.list.replaceChildren(placeholder);
-        for (let key of Object.keys(prompts).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))) {
+        let names = Object.keys(entries);
+        if (!this.presets) {
+            names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        }
+        for (let key of names) {
             this.list.add(new Option(key, key));
         }
-        this.select(Object.hasOwn(prompts, name) ? name : 'Default');
+        this.select(Object.hasOwn(entries, name) ? name : this.presets ? (name == 'Custom' ? '' : 'Medium') : 'Default');
     }
 
     select(name) {
         this.selected = this.list.value = this.name.value = name;
-        this.text.value = this.prompts[name] ?? '';
-        this.originalText = this.text.value;
+        for (let input of this.inputs) {
+            let value = this.presets ? this.entries[name]?.[input.name] ?? getRequiredElementById(`input_${input.name}`).value : this.entries[name] ?? '';
+            input.value = value;
+            input.defaultValue = input.value;
+        }
         this.remove.disabled = !name;
-        this.remove.textContent = name == 'Default' ? 'Reset' : 'Delete';
+        this.remove.textContent = this.builtins.includes(name) ? 'Reset' : 'Delete';
     }
 
     update(api, input) {
@@ -139,11 +207,11 @@ class PromptPredictSystemPrompts {
             this.saving = false;
         };
         genericRequest(api, input, data => {
-            this.load(data.prompts, input.name);
+            this.load(data[this.key], input.name);
             finish();
             let name = this.selected;
             refreshParameterValues(false, null, () => {
-                let dropdown = document.getElementById('input_ppsystemprompt');
+                let dropdown = document.getElementById(this.dropdownId);
                 if (dropdown) {
                     dropdown.value = name;
                     triggerChangeFor(dropdown);
@@ -156,4 +224,5 @@ class PromptPredictSystemPrompts {
     }
 }
 
-new PromptPredictSystemPrompts();
+new PromptPredictEditor('SystemPrompt');
+new PromptPredictEditor('Preset');

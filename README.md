@@ -17,7 +17,7 @@ Suggests insertions and rewrites anywhere in the Generate tab's main positive pr
 
 ## Controls
 
-Choose a prediction length at the top of **Prompt Predict**. The buttons update three editable controls and leave all other settings alone.
+Choose **[PP] Preset** to apply three editable controls without changing any other settings. SwarmUI remembers the selection like other parameters.
 
 | Preset | Max Tokens | Temperature | Top P |
 | --- | ---: | ---: | ---: |
@@ -25,7 +25,9 @@ Choose a prediction length at the top of **Prompt Predict**. The buttons update 
 | Medium (default) | 24 | 0.45 | 0.90 |
 | Long | 64 | 0.60 | 0.95 |
 
-The matching preset is highlighted. Short and Long also guide the built-in **Default** toward a few words or several descriptive phrases. Saved prompts, including an edited Default, keep their own instructions. Max Tokens is a limit, not a guaranteed output length.
+Adjusting any of these controls switches to **Custom** without changing a saved preset. To capture your current values, click **Edit** beside **[PP] Preset**, choose **New**, enter a name, and **Save**. The editor also lets you change or rename a preset, delete a custom preset, or reset Short, Medium or Long to the values above. Presets are private to your SwarmUI user. Editing requires the **[Prompt Predict] Edit Presets** permission.
+
+Short and Long also guide the built-in **Default** toward a few words or several descriptive phrases. Saved system prompts, including an edited Default, keep their own instructions. Max Tokens is a limit, not a guaranteed output length.
 
 - **Encoder Type:** Applies only to separate encoders. Auto uses ComfyUI's default `stable_diffusion` loader mode for weight detection. The diffusion model option uses Swarm's own loader.
 - **Use Images** (off by default): With a vision-capable model such as Qwen3-VL, use reference images for insertions and rewrites. Each request sends attached prompt images in order, then the enabled **Init Image** (the current image editor canvas when active) and **Video End Image**. Audio, video clips and masks are not included. Without images, predictions remain text-only.

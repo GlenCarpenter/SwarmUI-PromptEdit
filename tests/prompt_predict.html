@@ -9,6 +9,7 @@
 </div>
 <input id="input_group_content_promptpredict_toggle" type="checkbox" checked>
 <div id="input_group_content_promptpredict"></div>
+<select id="input_pppreset"><option>Short</option><option selected>Medium</option><option>Long</option><option>Custom</option></select>
 <input id="input_ppmaxtokens" type="number" value="24">
 <input id="input_pptemperature" type="number" step="0.01" value="0.45">
 <input id="input_pptopp" type="number" step="0.01" value="0.90">
@@ -35,7 +36,7 @@ function imageJobs(count) {
     num_waiting_gens = count;
     document.getElementById('num_jobs_span').textContent = count ? `${count} jobs` : '';
 }
-const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
+const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
 gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
 gen_param_types.push({ id: 'qwenmodel', type: 'model', subtype: 'Clip' }, { id: 'gemmamodel', type: 'model', subtype: 'Clip' });
 const isParamEnabled = param => !document.getElementById(`input_${param.id}`).disabled;
@@ -45,17 +46,28 @@ const getRequiredElementById = id => document.getElementById(id);
 const getInputVal = element => element.type === 'checkbox' ? element.checked : element.value;
 const createDiv = (_, className) => Object.assign(document.createElement('div'), { className });
 const createSpan = (_, className) => Object.assign(document.createElement('span'), { className });
-const triggerChangeFor = box => box.dispatchEvent(new Event('input'));
+const triggerChangeFor = box => {
+    box.dispatchEvent(new Event('input'));
+    box.dispatchEvent(new Event('change'));
+};
+const getCookie = () => null;
 const genericRequest = (api, input, reply, depth, fail) => requests.push({ api, input, reply, fail });
-const permissions = { hasPermission: name => name === 'prompt_predict_edit_system_prompts' };
+const permissions = { hasPermission: name => ['prompt_predict_edit_system_prompts', 'prompt_predict_edit_presets'].includes(name) };
 const $ = element => ({ modal(action) {
     if (action === 'show' || element.dispatchEvent(new Event('hide.bs.modal', { cancelable: true }))) {
         element.hidden = action === 'hide';
     }
 } });
 const refreshParameterValues = (_, type, done) => {
-    const options = document.querySelector('#pp_prompt_modal select').options;
-    document.getElementById('input_ppsystemprompt').replaceChildren(new Option('None'), ...[...options].slice(1).map(o => o.cloneNode(true)));
+    for (const [prefix, id, extra] of [['pp_prompt', 'ppsystemprompt', 'None'], ['pp_preset', 'pppreset', 'Custom']]) {
+        const options = document.querySelector(`#${prefix}_modal select`)?.options;
+        if (options) {
+            const control = document.getElementById(`input_${id}`);
+            const value = control.value;
+            control.replaceChildren(new Option(extra), ...[...options].slice(1).map(o => o.cloneNode(true)));
+            control.value = value;
+        }
+    }
     done();
 };
 const showError = message => { throw new Error(message); };
@@ -84,19 +96,41 @@ async function run() {
     const button = document.querySelector('.prompt-predict-preview');
     postParamBuildSteps.forEach(step => step());
     postParamBuildSteps.forEach(step => step());
-    const presets = document.querySelectorAll('.prompt-predict-presets button');
-    const activePreset = () => document.querySelector('.prompt-predict-presets [aria-pressed="true"]')?.textContent;
-    check(presets.length === 3 && activePreset() === 'Medium', 'one preset row initialized from existing controls');
-    presets[0].click();
-    check(activePreset() === 'Short' && document.getElementById('input_ppmaxtokens').value === '12'
+    const preset = document.getElementById('input_pppreset');
+    const presets = {
+        Short: { ppmaxtokens: 12, pptemperature: 0.35, pptopp: 0.85 },
+        Medium: { ppmaxtokens: 24, pptemperature: 0.45, pptopp: 0.90 },
+        Long: { ppmaxtokens: 64, pptemperature: 0.60, pptopp: 0.95 }
+    };
+    const initial = requests.shift();
+    check(initial.api === 'PromptPredictListPresets' && !requests.length && preset.value === 'Medium', 'one library load after rebinding');
+    initial.reply({ presets });
+    preset.value = 'Short';
+    triggerChangeFor(preset);
+    check(preset.value === 'Short' && document.getElementById('input_ppmaxtokens').value === '12'
         && document.getElementById('input_pptemperature').value === '0.35' && document.getElementById('input_pptopp').value === '0.85', 'short sampling controls');
     const temperature = document.getElementById('input_pptemperature');
     temperature.value = '0.52';
     triggerChangeFor(temperature);
-    check(!activePreset(), 'manual customization clears preset highlight');
-    presets[1].click();
-    check(activePreset() === 'Medium' && temperature.value === '0.45', 'restore medium');
-    presets[2].click();
+    check(preset.value === 'Custom', 'manual changes do not overwrite a named preset');
+    document.getElementById('pp_preset_edit').click();
+    requests.shift().reply({ presets });
+    const editor = document.getElementById('pp_preset_modal');
+    check(editor.querySelector('[name=pptemperature]').value === '0.52', 'custom values seed preset editor');
+    editor.querySelector('input').value = 'Compact';
+    editor.querySelector('[name=ppmaxtokens]').value = '18';
+    editor.querySelector('#pp_preset_save').click();
+    const savePreset = requests.shift();
+    check(savePreset.api === 'PromptPredictSavePreset' && savePreset.input.ppmaxtokens === '18'
+        && savePreset.input.pptopp === '0.85' && savePreset.input.oldName === '', 'save only the requested sampling fields');
+    savePreset.reply({ presets: { ...presets, Compact: { ...presets.Short, ppmaxtokens: 18, pptemperature: 0.52 } } });
+    check(preset.value === 'Compact' && document.getElementById('input_ppmaxtokens').value === '18', 'saved preset applied');
+    editor.querySelector('#pp_preset_close').click();
+    preset.value = 'Medium';
+    triggerChangeFor(preset);
+    check(preset.value === 'Medium' && temperature.value === '0.45', 'restore medium');
+    preset.value = 'Long';
+    triggerChangeFor(preset);
     check(document.querySelectorAll('#pp_prompt_edit').length === 1, 'one editor after rebuild');
     document.getElementById('pp_prompt_edit').click();
     const list = requests.shift();
@@ -138,7 +172,7 @@ async function run() {
     edit('a lighthouse on a coast', 13);
     await wait();
     const insertion = requests.shift();
-    check(insertion.input.predictionLength === 'Long' && insertion.input.ppmaxtokens === '64'
+    check(insertion.input.pppreset === 'Long' && insertion.input.ppmaxtokens === '64'
         && insertion.input.pptemperature === '0.6' && insertion.input.pptopp === '0.95', 'long prediction parameters');
     check(insertion.input.ppmodel === 'default' && insertion.input.model === 'base.safetensors'
         && insertion.input.qwenmodel === 'custom-qwen.safetensors' && !('gemmamodel' in insertion.input), 'use base model with enabled encoder overrides');
