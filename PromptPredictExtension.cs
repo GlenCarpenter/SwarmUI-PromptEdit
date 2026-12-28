@@ -220,6 +220,34 @@ public class PromptPredictExtension : Extension
         return images.Count;
     }
 
+    private static (string Context, string Guidance) InsertionContext(string before, string after)
+    {
+        int start = before.LastIndexOf('\n') + 1;
+        int end = after.IndexOf('\n');
+        if (end < 0)
+        {
+            end = after.Length;
+        }
+        // Keep the words immediately before the cursor closest to the model's response.
+        JObject parts = new()
+        {
+            ["earlier_lines"] = before[..start],
+            ["later_lines"] = after[end..],
+            ["line_after_cursor"] = after[..end],
+            ["line_before_cursor"] = before[start..]
+        };
+        string left = before[start..].TrimEnd();
+        bool unfinished = left.Length > 0 && !".!?\u3002\uff01\uff1f".Contains(left[^1]);
+        string task = unfinished
+            ? "Continue the unfinished phrase at the end of line_before_cursor. Supply the words its grammar calls for first. "
+                + "Stay on that topic, even if it describes the medium or technique rather than the scene. Do not start a new sentence or change subjects."
+            : "Insert text that fits the adjacent sentences and the purpose of the current line.";
+        string guidance = "\nInsert only the missing text between line_before_cursor and line_after_cursor. "
+            + task + " Treat earlier_lines and later_lines as background only, not as text to continue. "
+            + "Stop before the existing text resumes. Return only the insertion, without repeating surrounding text, line breaks or JSON.";
+        return (parts.ToString(Newtonsoft.Json.Formatting.None), guidance);
+    }
+
     [API.APIDescription("Suggests an insertion or rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
     public async Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before the edit. The combined prompt limit is 8192 characters.")] string context,
@@ -288,17 +316,16 @@ public class PromptPredictExtension : Extension
                 return new() { ["error"] = "Select an existing Prompt Predict system prompt." };
             }
             string guidance = "";
-            if (selected.Length > 0 || after.Length > 0)
+            if (selected.Length > 0)
             {
-                guidance += "\nFor this edit, instead of appending, use the JSON fields before and after as fixed surrounding text. "
-                    + (selected.Length > 0
-                        ? "Rewrite only selected, improving its wording while preserving its meaning. Return only the replacement."
-                        : "Return only the missing text between 'before' and 'after'. Both are already written. "
-                            + "Add a new detail grounded in the subjects, actions and setting of this scene. "
-                            + "Between sentences, write a complete sentence. Within a sentence, fit its grammar. "
-                            + "Stop before 'after' begins. Do not copy or paraphrase it.")
+                guidance = "\nFor this edit, instead of appending, use the JSON fields before and after as fixed surrounding text. "
+                    + "Rewrite only selected, improving its wording while preserving its meaning. Return only the replacement."
                     + " Match the full prompt's style. Do not repeat surrounding text or output JSON.";
                 context = new JObject { ["before"] = context, ["selected"] = selected, ["after"] = after }.ToString(Newtonsoft.Json.Formatting.None);
+            }
+            else if (after.Length > 0)
+            {
+                (context, guidance) = InsertionContext(context, after);
             }
             int imageCount = input.Get(useImages, false) ? AddImageContext(input, raw) : 0;
             if (imageCount > 0)
