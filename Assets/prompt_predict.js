@@ -86,6 +86,7 @@ class PromptPredict {
         }
         this.settings = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptpredict');
         this.group.addEventListener('change', this.onSettingChange);
+        document.getElementById('input_ppadditionalinstructions')?.addEventListener('input', this.onSettingChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
         for (let id of ['model', 'ppmodel', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp', ...this.encoderOverrides.map(p => p.id)]) {
             document.getElementById(`input_${id}`)?.addEventListener('change', this.onSettingChange);

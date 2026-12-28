@@ -19,6 +19,7 @@
 <input id="input_qwenmodel" value="custom-qwen.safetensors">
 <input id="input_gemmamodel" value="inactive.safetensors" disabled>
 <select id="input_ppsystemprompt"><option>None</option><option selected>Default</option></select>
+<textarea id="input_ppadditionalinstructions"></textarea>
 <input id="input_ppuseimages" type="checkbox">
 <div id="alt_prompt_image_area">
     <img class="alt-prompt-image" data-filedata="inputs/first.png">
@@ -36,7 +37,7 @@ function imageJobs(count) {
     num_waiting_gens = count;
     document.getElementById('num_jobs_span').textContent = count ? `${count} jobs` : '';
 }
-const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
+const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'ppadditionalinstructions', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
 gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
 gen_param_types.push({ id: 'qwenmodel', type: 'model', subtype: 'Clip' }, { id: 'gemmamodel', type: 'model', subtype: 'Clip' });
 const isParamEnabled = param => !document.getElementById(`input_${param.id}`).disabled;
@@ -169,6 +170,14 @@ async function run() {
         key('Tab');
         check(box.value === 'a figure ' + (expected ? expected + ' ' : '') + upcoming, 'keep original upcoming text intact');
     }
+    const instructions = document.getElementById('input_ppadditionalinstructions');
+    edit('a lighthouse on a coast', 13);
+    await wait();
+    const outdated = requests.shift();
+    instructions.value = 'Focus on lighting.\nAvoid new subjects.';
+    triggerChangeFor(instructions);
+    outdated.reply({ completion: 'with a crowd' });
+    check(button.hidden, 'discard predictions generated before guidance changed');
     edit('a lighthouse on a coast', 13);
     await wait();
     const insertion = requests.shift();
@@ -177,6 +186,7 @@ async function run() {
     check(insertion.input.ppmodel === 'default' && insertion.input.model === 'base.safetensors'
         && insertion.input.qwenmodel === 'custom-qwen.safetensors' && !('gemmamodel' in insertion.input), 'use base model with enabled encoder overrides');
     check(insertion.input.ppsystemprompt === 'Brief', 'use saved prompt by name');
+    check(insertion.input.ppadditionalinstructions === instructions.value, 'send multiline guidance separately');
     check(!('promptimages' in insertion.input || 'initimage' in insertion.input || 'videoendimage' in insertion.input), 'images opt-in only');
     check(insertion.input.context === 'a lighthouse ' && insertion.input.after === 'on a coast', 'both sides of caret');
     insertion.reply({ completion: 'at sunset' });
@@ -189,6 +199,7 @@ async function run() {
     check(!requests.length && !button.hidden && button.textContent === 'Rewrite', 'selection requires explicit rewrite');
     button.click();
     const rewrite = requests.shift();
+    check(rewrite.input.ppadditionalinstructions === instructions.value, 'guide selected text rewrites');
     check(rewrite.input.selected === 'at sunset' && rewrite.input.after === ' on a coast', 'selected range');
     rewrite.reply({ completion: 'at dusk' });
     button.click();

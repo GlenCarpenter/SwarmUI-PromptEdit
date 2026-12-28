@@ -40,7 +40,7 @@ public class PromptPredictExtension : Extension
     private readonly ConcurrentDictionary<string, bool> encoderTypes = new();
 
     /// <summary>Encoder selection and prediction instructions.</summary>
-    private T2IRegisteredParam<string> model, encoderType, systemPrompt, preset;
+    private T2IRegisteredParam<string> model, encoderType, systemPrompt, additionalInstructions, preset;
 
     /// <summary>Sampling limits. Output is measured in tokens.</summary>
     private T2IRegisteredParam<int> topK, maxTokens;
@@ -93,6 +93,9 @@ public class PromptPredictExtension : Extension
         systemPrompt = Register<string>(new("[PP] System Prompt", "Choose a saved prompt or None for the model's own template. Use Edit to manage your prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
+        additionalInstructions = Register<string>(new("[PP] Additional Instructions",
+            "Optional guidance for suggestions and rewrites. This does not change your saved system prompt.",
+            "", IgnoreIf: "", ViewType: ParamViewType.BIG));
         preset = Register<string>(new("[PP] Preset", "Sets Max Tokens, Temperature and Top P. Choose Custom to keep manual values, or Edit to save a preset.",
             "Medium", GetValues: session => [.. PresetsFor(session?.User).Properties().Select(p => p.Name), "Custom"], ValidateValues: false));
         temperature = Register<double>(new("[PP] Temperature", "", "0.45", Min: 0.01, Max: 2, Step: 0.01));
@@ -407,9 +410,14 @@ public class PromptPredictExtension : Extension
             {
                 guidance += "\nUse the reference images to guide relevant visual details while respecting the prompt. Return only the requested edit, not an image caption.";
             }
+            string extra = input.Get(additionalInstructions, "").Trim();
+            if (extra.Length > 0)
+            {
+                guidance = $"\nAdditional instructions: {extra}{guidance}";
+            }
             if (instructions is null && guidance.Length > 0)
             {
-                context = $"{guidance.Trim()}\n{context}";
+                context = extra.Length > 0 ? $"{guidance.Trim()}\n\nPrompt:\n{context}" : $"{guidance.Trim()}\n{context}";
             }
             string loader = name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? "CLIPLoaderGGUF" : "CLIPLoader";
             string typeName = input.Get(encoderType);
