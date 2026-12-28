@@ -106,8 +106,8 @@ public class PromptEditExtension : Extension
         model = Register<string>(new("[PP] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
             UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session)]));
         encoderType = Register<string>(new("[PP] Encoder Type", "", "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
-        useImages = Register<bool>(new("[PP] Use Images",
-            "Send attached prompt images, Init Image and Video End Image to the configured backend for each suggestion and rewrite. Requires a vision-capable model.", "false"));
+        useImages = Register<bool>(new("[PP] Use Images For Suggestions",
+            "(Suggestions only) Send attached prompt images, Init Image and Video End Image to the configured backend for each suggestion and rewrite. Requires a vision-capable model. Not required for Edit reference images.", "false"));
         systemPrompt = Register<string>(new("[PP] System Prompt", "Choose a saved prompt or None for the model's own template. Use Edit to manage your prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
