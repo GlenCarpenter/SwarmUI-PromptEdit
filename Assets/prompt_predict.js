@@ -185,10 +185,11 @@ class PromptPredict {
         if (!this.editPanel) {
             this.editPanel = createDiv('pp_edit_panel', 'auto-input prompt-predict-editor');
             this.editPanel.innerHTML = `
-                <label for="pp_edit_instruction">Edit instructions</label>
+                <label for="pp_edit_instruction">Edit instructions (Alt+Enter to submit)</label>
                 <textarea id="pp_edit_instruction" class="auto-text auto-text-block" rows="3" maxlength="8192"
                     placeholder="Instructions for modifying the text of the current prompt."
                     aria-describedby="pp_edit_status"></textarea>
+                <label><input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits</label>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
                     <button type="button" class="basic-button" id="pp_edit_apply" hidden>Apply</button>
@@ -198,6 +199,7 @@ class PromptPredict {
                 <textarea id="pp_edit_result" class="auto-text auto-text-block" rows="8" readonly hidden
                     aria-label="Edited prompt preview"></textarea>`;
             this.editInstruction = this.editPanel.querySelector('#pp_edit_instruction');
+            this.editAutoApply = this.editPanel.querySelector('#pp_edit_auto_apply');
             this.editSubmit = this.editPanel.querySelector('#pp_edit_submit');
             this.editApply = this.editPanel.querySelector('#pp_edit_apply');
             this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
@@ -207,22 +209,35 @@ class PromptPredict {
                 this.discardPromptEdit('Prompt edit discarded because edit instructions changed.');
                 this.updateEditControls();
             });
-            this.editSubmit.addEventListener('click', () => this.submitPromptEdit());
-            this.editDiscard.addEventListener('click', () => this.discardPromptEdit('Prompt edit discarded.'));
-            this.editApply.addEventListener('click', () => {
-                if (!this.promptEditIsCurrent() || !this.promptEdit.completion) {
-                    this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
+            window.addEventListener('keydown', e => {
+                if (e.target != this.editInstruction || document.activeElement != this.editInstruction
+                    || e.key != 'Enter' || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.isComposing) {
                     return;
                 }
-                let text = this.promptEdit.completion;
-                this.discardPromptEdit('Edited prompt applied.');
-                this.clear();
-                this.box.setRangeText(text, 0, this.box.value.length, 'end');
-                triggerChangeFor(this.box);
-            });
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                if (!e.repeat) {
+                    this.editSubmit.click();
+                }
+            }, true);
+            this.editSubmit.addEventListener('click', () => this.submitPromptEdit());
+            this.editDiscard.addEventListener('click', () => this.discardPromptEdit('Prompt edit discarded.'));
+            this.editApply.addEventListener('click', () => this.applyPromptEdit());
         }
         section.append(this.editPanel);
         this.updateEditControls();
+    }
+
+    applyPromptEdit() {
+        if (!this.promptEditIsCurrent() || !this.promptEdit.completion) {
+            this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
+            return;
+        }
+        let text = this.promptEdit.completion;
+        this.discardPromptEdit('Edited prompt applied.');
+        this.clear();
+        this.box.setRangeText(text, 0, this.box.value.length, 'end');
+        triggerChangeFor(this.box);
     }
 
     updateEditControls() {
@@ -230,6 +245,7 @@ class PromptPredict {
             return;
         }
         this.editInstruction.disabled = !this.enabled;
+        this.editAutoApply.disabled = !!this.promptEdit;
         this.editSubmit.disabled = !this.enabled || num_waiting_gens > 0 || !!this.promptEdit || !this.editInstruction.value.trim();
         this.editApply.hidden = !this.promptEdit?.completion;
         this.editDiscard.hidden = !this.promptEdit;
@@ -307,9 +323,15 @@ class PromptPredict {
                     }
                     else {
                         edit.completion = text;
-                        this.editResult.value = text;
-                        this.editStatus.textContent = 'Review the edited prompt, then Apply or Discard.';
-                        this.updateEditControls();
+                        if (this.editAutoApply.checked) {
+                            this.applyPromptEdit();
+                        }
+                        else {
+                            this.editResult.value = text;
+                            this.editStatus.textContent = 'Review the edited prompt, then Apply or Discard.';
+                            this.updateEditControls();
+                            this.editApply.focus();
+                        }
                     }
                 }
             }

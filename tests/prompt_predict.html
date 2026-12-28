@@ -402,6 +402,7 @@ async function run() {
     check(!errors.length, 'no unexpected errors from existing controls');
     group.click();
     const editInstruction = document.getElementById('pp_edit_instruction');
+    const autoApply = document.getElementById('pp_edit_auto_apply');
     const submit = document.getElementById('pp_edit_submit');
     const apply = document.getElementById('pp_edit_apply');
     const discard = document.getElementById('pp_edit_discard');
@@ -434,6 +435,7 @@ async function run() {
         && named.input.promptimages.join(',') === 'inputs/second.png', 'reuse model and enabled image context');
     check(named.input.ppeditsystemprompt === 'Scene Edits' && named.input.ppsystemprompt === 'Brief', 'send independent edit system prompt selection');
     named.reply({ completion: replacement });
+    check(!autoApply.checked && document.activeElement === apply, 'manual review defaults to keyboard-ready Apply');
     check(edited.value === replacement && !edited.hidden && !apply.hidden && box.value === original,
         'full multiline replacement remains a preview until Apply');
     box.focus();
@@ -448,11 +450,34 @@ async function run() {
     discard.click();
     check(box.value === replacement && edited.hidden && !submit.disabled, 'Discard leaves the prompt unchanged');
 
+    let shortcuts = 0;
+    const globalShortcut = e => {
+        if (e.altKey && e.key === 'Enter') {
+            shortcuts++;
+        }
+    };
+    document.addEventListener('keydown', globalShortcut, true);
+    function enter(target, modifiers = {}) {
+        target.focus();
+        return target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...modifiers, bubbles: true, cancelable: true }));
+    }
+    check(enter(instructions, { altKey: true }) && shortcuts === 1 && !requests.length, 'other fields keep the global shortcut');
+    check(enter(editInstruction) && enter(editInstruction, { shiftKey: true }) && !requests.length,
+        'plain Enter and Shift+Enter are not intercepted');
+    autoApply.click();
+    check(!enter(editInstruction, { altKey: true }) && shortcuts === 1 && requests.length === 1, 'Alt+Enter submits before document shortcuts');
+    check(!enter(editInstruction, { altKey: true }) && shortcuts === 1 && requests.length === 1, 'busy shortcut cannot bubble or resubmit');
+    document.removeEventListener('keydown', globalShortcut, true);
+    const automaticResult = replacement + '\nBackground: a colorful bedroom.';
+    requests.shift().reply({ completion: automaticResult });
+    check(box.value === automaticResult && edited.hidden && apply.hidden && !submit.disabled,
+        'automatic application replaces the whole prompt without a preview');
     const staleEdit = startPromptEdit();
     edit(replacement + '\nUser changes.', 0);
     staleEdit.reply({ completion: replacement + '\nOutdated background.' });
     check(edited.hidden && box.value.endsWith('User changes.') && editStatus.textContent.includes('original prompt changed'),
         'ignore a reply after the original prompt changes');
+    autoApply.click();
     const changedInstructions = startPromptEdit();
     instruction('Add a colorful bedroom background.');
     changedInstructions.fail('obsolete edit failure');
