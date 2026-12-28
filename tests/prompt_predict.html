@@ -7,20 +7,40 @@
 <div id="alt_prompt_region" style="position:relative; margin-top:5em">
     <textarea id="alt_prompt_textbox" cols="60"></textarea>
 </div>
-<input id="input_group_content_promptpredict_toggle" type="checkbox" checked>
-<div id="input_group_content_promptpredict"></div>
+<div id="main_inputs_area">
+<div class="input-group" id="auto-group-promptpredict">
+<div id="input_group_promptpredict" class="input-group-header">
+    <span class="header-label-wrap"><span class="header-label">Prompt Predict</span>
+        <span class="form-check form-switch toggle-switch group-toggler-switch">
+            <input class="auto-slider-toggle form-check-input" id="input_group_content_promptpredict_toggle" type="checkbox" checked>
+            <span class="auto-slider-toggle-content"></span>
+        </span>
+    </span>
+</div>
+<div id="input_group_content_promptpredict" class="input-group-content" style="display:none">
 <select id="input_pppreset"><option>Short</option><option selected>Medium</option><option>Long</option><option>Custom</option></select>
 <input id="input_ppmaxtokens" type="number" value="24">
 <input id="input_pptemperature" type="number" step="0.01" value="0.45">
 <input id="input_pptopp" type="number" step="0.01" value="0.90">
 <input id="input_pptypingdelayms" value="10">
 <select id="input_ppmodel"><option value="default">Same as the diffusion model</option><option value="test">test</option></select>
+<select id="input_ppsystemprompt"><option>None</option><option selected>Default</option></select>
+<select id="input_ppeditsystemprompt"><option>None</option><option selected>Default</option></select>
+<textarea id="input_ppadditionalinstructions"></textarea>
+<input id="input_ppuseimages" type="checkbox">
+<input id="input_ppthinking" type="checkbox">
+<input id="input_ppencodertype" value="Auto">
+<input id="input_pptopk" value="40">
+<input id="input_ppminp" value="0.05">
+<input id="input_pprepetitionpenalty" value="1.05">
+</div>
+</div>
 <input id="input_model" value="base.safetensors">
 <input id="input_qwenmodel" value="custom-qwen.safetensors">
 <input id="input_gemmamodel" value="inactive.safetensors" disabled>
-<select id="input_ppsystemprompt"><option>None</option><option selected>Default</option></select>
-<textarea id="input_ppadditionalinstructions"></textarea>
-<input id="input_ppuseimages" type="checkbox">
+</div>
+<ul id="bottombartabcollection" class="swarm-gen-tab-subnav"></ul>
+<div id="t2i_bottom_bar_content"></div>
 <div id="alt_prompt_image_area">
     <img class="alt-prompt-image" data-filedata="inputs/first.png">
     <video class="alt-prompt-image" data-filedata="inputs/clip.mp4"></video>
@@ -30,14 +50,28 @@
 <input id="input_videoendimage" value="inputs/end.png">
 <input id="input_textencodedimage" value="small">
 <script>
-const sessionReadyCallbacks = [], postParamBuildSteps = [], requests = [];
+const sessionReadyCallbacks = [], postParamBuildSteps = [], requests = [], errors = [];
+const hideParamCallbacks = [];
+const genTabLayout = { managedTabs: [] };
+class MovableGenTab {
+    constructor(link) {
+        this.contentElem = document.querySelector(link.hash);
+    }
+}
+for (const control of document.querySelectorAll('#input_group_content_promptpredict > *')) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'auto-input';
+    control.before(wrapper);
+    wrapper.append(control);
+}
+const originalGroup = document.getElementById('auto-group-promptpredict').cloneNode(true);
 let num_waiting_gens = 0;
 const reviseStatusBar = () => imageJobs(1);
 function imageJobs(count) {
     num_waiting_gens = count;
     document.getElementById('num_jobs_span').textContent = count ? `${count} jobs` : '';
 }
-const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'ppadditionalinstructions', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
+const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'ppeditsystemprompt', 'ppadditionalinstructions', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
 gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
 gen_param_types.push({ id: 'qwenmodel', type: 'model', subtype: 'Clip' }, { id: 'gemmamodel', type: 'model', subtype: 'Clip' });
 const isParamEnabled = param => !document.getElementById(`input_${param.id}`).disabled;
@@ -45,7 +79,7 @@ const getMediaType = value => value.endsWith('.mp4') ? 'video' : 'image';
 const promptTabComplete = { popover: null };
 const getRequiredElementById = id => document.getElementById(id);
 const getInputVal = element => element.type === 'checkbox' ? element.checked : element.value;
-const createDiv = (_, className) => Object.assign(document.createElement('div'), { className });
+const createDiv = (id, className) => Object.assign(document.createElement('div'), { id: id || '', className });
 const createSpan = (_, className) => Object.assign(document.createElement('span'), { className });
 const triggerChangeFor = box => {
     box.dispatchEvent(new Event('input'));
@@ -60,7 +94,7 @@ const $ = element => ({ modal(action) {
     }
 } });
 const refreshParameterValues = (_, type, done) => {
-    for (const [prefix, id, extra] of [['pp_prompt', 'ppsystemprompt', 'None'], ['pp_preset', 'pppreset', 'Custom']]) {
+    for (const [prefix, id, extra] of [['pp_prompt', 'ppsystemprompt', 'None'], ['pp_edit_prompt', 'ppeditsystemprompt', 'None'], ['pp_preset', 'pppreset', 'Custom']]) {
         const options = document.querySelector(`#${prefix}_modal select`)?.options;
         if (options) {
             const control = document.getElementById(`input_${id}`);
@@ -71,7 +105,7 @@ const refreshParameterValues = (_, type, done) => {
     }
     done();
 };
-const showError = message => { throw new Error(message); };
+const showError = message => errors.push(message);
 </script>
 <script src="../Assets/prompt_predict.js"></script>
 <script src="../Assets/system_prompts.js"></script>
@@ -93,10 +127,21 @@ function key(key) {
     box.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 }
 async function run() {
+    const groups = { promptpredict: { visible: 0 } };
+    hideParamCallbacks.forEach(step => step(groups));
     sessionReadyCallbacks[0]();
     const button = document.querySelector('.prompt-predict-preview');
     postParamBuildSteps.forEach(step => step());
     postParamBuildSteps.forEach(step => step());
+    const tab = document.querySelector('#t2i_bottom_bar_content > #Prompt-Predict-Tab');
+    check(genTabLayout.managedTabs.length === 1 && genTabLayout.managedTabs[0].contentElem === tab
+        && document.querySelector('#bottombartabcollection a').textContent === 'Prompt Predict', 'register native bottom bar tab');
+    check(!document.querySelector('#main_inputs_area #auto-group-promptpredict') && tab.querySelector('#input_group_content_promptpredict_toggle')
+        && tab.querySelectorAll('.pp-section').length === 4 && tab.querySelectorAll('.pp-section [id^=input_pp]').length === 15,
+        'move toggle and all controls out of the sidebar without duplicates');
+    check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptpredict.visible,
+        'closed sidebar state and sidebar filtering do not hide the tab controls');
+    check(document.querySelectorAll('#pp_edit_panel').length === 1, 'one instruction editor after rebinding');
     const preset = document.getElementById('input_pppreset');
     const presets = {
         Short: { ppmaxtokens: 12, pptemperature: 0.35, pptopp: 0.85 },
@@ -161,6 +206,33 @@ async function run() {
     rename.reply({ prompts: { Default: 'Original', Brief: 'One word' } });
     modal.querySelector('#pp_prompt_close').click();
     check(modal.hidden, 'close saved editor');
+    check(document.querySelectorAll('#pp_edit_prompt_edit').length === 1, 'one edit system prompt editor after rebuild');
+    document.getElementById('pp_edit_prompt_edit').click();
+    const editLibrary = requests.shift();
+    check(editLibrary.api === 'PromptPredictListSystemPrompts' && editLibrary.input.editing === true, 'load separate editing prompt library');
+    editLibrary.reply({ prompts: { Default: 'Treat requested edits as authoritative.' } });
+    const editModal = document.getElementById('pp_edit_prompt_modal');
+    check(editModal.querySelector('textarea').readOnly && editModal.querySelector('textarea').value === 'Treat requested edits as authoritative.'
+        && modal.querySelector('textarea').value === 'One word', 'editing Default is independent and read-only');
+    editModal.querySelector('#pp_edit_prompt_save').click();
+    editModal.querySelector('input').value = 'Brief';
+    editModal.querySelector('textarea').value = 'Apply edits fully and keep unaffected scenes unchanged.';
+    editModal.querySelector('#pp_edit_prompt_save').click();
+    const saveEditPrompt = requests.shift();
+    check(saveEditPrompt.api === 'PromptPredictSaveSystemPrompt' && saveEditPrompt.input.editing === true
+        && saveEditPrompt.input.name === 'Brief' && saveEditPrompt.input.oldName === '', 'copy editing Default to a separate library');
+    saveEditPrompt.reply({ prompts: { Default: 'Treat requested edits as authoritative.', Brief: saveEditPrompt.input.text } });
+    const editSystemPrompt = document.getElementById('input_ppeditsystemprompt');
+    check(editSystemPrompt.value === 'Brief' && document.getElementById('input_ppsystemprompt').value === 'Brief'
+        && modal.querySelector('textarea').value === 'One word', 'same saved names do not overwrite the other library');
+    editModal.querySelector('input').value = 'Scene Edits';
+    editModal.querySelector('#pp_edit_prompt_save').click();
+    const renameEditPrompt = requests.shift();
+    check(renameEditPrompt.input.editing === true && renameEditPrompt.input.oldName === 'Brief', 'rename stays in editing library');
+    renameEditPrompt.reply({ prompts: { Default: 'Treat requested edits as authoritative.', 'Scene Edits': saveEditPrompt.input.text } });
+    editModal.querySelector('#pp_edit_prompt_close').click();
+    check(editSystemPrompt.value === 'Scene Edits' && document.getElementById('input_ppsystemprompt').value === 'Brief',
+        'edit system prompt selection does not change autocomplete system prompt');
     box.focus();
     const upcoming = 'standing beside a lake, golden hour, cinematic lighting';
     for (let [completion, expected] of [
@@ -327,6 +399,148 @@ async function run() {
         console.warn = warn;
     }
     box.blur();
+    check(!errors.length, 'no unexpected errors from existing controls');
+    group.click();
+    const editInstruction = document.getElementById('pp_edit_instruction');
+    const submit = document.getElementById('pp_edit_submit');
+    const apply = document.getElementById('pp_edit_apply');
+    const discard = document.getElementById('pp_edit_discard');
+    const edited = document.getElementById('pp_edit_result');
+    const editStatus = document.getElementById('pp_edit_status');
+    const original = 'A woman in a garden.\nThe woman smiles. <lora:portrait:0.8>';
+    const replacement = 'Susan in a garden.\nSusan smiles. <lora:portrait:0.8>';
+    function instruction(value) {
+        editInstruction.value = value;
+        triggerChangeFor(editInstruction);
+    }
+    function startPromptEdit() {
+        editInstruction.focus();
+        submit.click();
+        check(requests.length === 1, 'one explicit full-prompt request');
+        return requests.shift();
+    }
+    edit(original, 2, 7);
+    editInstruction.focus();
+    check(submit.disabled, 'blank edit instruction cannot submit');
+    instruction('Replace all mentions of "woman" with "Susan".');
+    await wait();
+    check(!requests.length, 'typing edit instructions does not request predictions');
+    const named = startPromptEdit();
+    submit.click();
+    check(!requests.length && submit.disabled && !discard.hidden, 'prevent duplicate submissions while editing');
+    check(named.input.context === original && named.input.editInstruction === editInstruction.value
+        && !named.input.selected && !named.input.after, 'edit the whole multiline prompt including tags, not the selection');
+    check(named.input.ppmodel === 'test' && named.input.ppuseimages === true
+        && named.input.promptimages.join(',') === 'inputs/second.png', 'reuse model and enabled image context');
+    check(named.input.ppeditsystemprompt === 'Scene Edits' && named.input.ppsystemprompt === 'Brief', 'send independent edit system prompt selection');
+    named.reply({ completion: replacement });
+    check(edited.value === replacement && !edited.hidden && !apply.hidden && box.value === original,
+        'full multiline replacement remains a preview until Apply');
+    box.focus();
+    box.setSelectionRange(0, 0);
+    await wait();
+    check(!edited.hidden && !requests.length, 'moving focus or caret preserves the full-prompt preview');
+    apply.click();
+    check(box.value === replacement && edited.hidden, 'Apply replaces and synchronizes the entire prompt');
+    editInstruction.focus();
+    const background = startPromptEdit();
+    background.reply({ completion: replacement + '\nBackground: a colorful bedroom.' });
+    discard.click();
+    check(box.value === replacement && edited.hidden && !submit.disabled, 'Discard leaves the prompt unchanged');
+
+    const staleEdit = startPromptEdit();
+    edit(replacement + '\nUser changes.', 0);
+    staleEdit.reply({ completion: replacement + '\nOutdated background.' });
+    check(edited.hidden && box.value.endsWith('User changes.') && editStatus.textContent.includes('original prompt changed'),
+        'ignore a reply after the original prompt changes');
+    const changedInstructions = startPromptEdit();
+    instruction('Add a colorful bedroom background.');
+    changedInstructions.fail('obsolete edit failure');
+    check(group.checked && !errors.length && edited.hidden, 'instruction changes invalidate even late errors');
+    const changedSettings = startPromptEdit();
+    document.getElementById('input_ppsystemprompt').dispatchEvent(new Event('change'));
+    changedSettings.reply({ completion: 'obsolete settings' });
+    check(edited.hidden && editStatus.textContent.includes('settings changed'), 'system prompt changes invalidate edits');
+    const changedEditSystem = startPromptEdit();
+    editSystemPrompt.value = 'None';
+    triggerChangeFor(editSystemPrompt);
+    changedEditSystem.reply({ completion: 'obsolete edit system prompt' });
+    check(edited.hidden, 'changing edit system prompt invalidates in-flight edit');
+    const noEditSystem = startPromptEdit();
+    check(noEditSystem.input.ppeditsystemprompt === 'None' && noEditSystem.input.ppsystemprompt === 'Brief', 'omit editing system independently');
+    noEditSystem.reply({ interrupted: true });
+
+    for (const completion of ['', 'x'.repeat(8193), 'A portrait without the original tag.', replacement + '<extra>']) {
+        startPromptEdit().reply({ completion });
+        check(edited.hidden && group.checked && errors.length === 1 && box.value.endsWith('User changes.'),
+            'reject empty, oversized or tag-changing edits without overwriting the prompt');
+        errors.shift();
+    }
+    startPromptEdit().reply({ completion: box.value });
+    check(edited.hidden && editStatus.textContent.includes('No changes'), 'unchanged output has explicit feedback');
+    startPromptEdit().reply({ interrupted: true });
+    check(edited.hidden && editStatus.textContent.includes('interrupted'), 'interruption leaves prompt intact');
+    startPromptEdit().fail('edit backend failure');
+    check(group.checked && errors.shift() === 'edit backend failure' && !submit.disabled, 'manual failures report errors and allow retry');
+    const cancelled = startPromptEdit();
+    discard.click();
+    const nextOriginal = box.value;
+    submit.click();
+    check(!requests.length, 'new edit queues behind a discarded in-flight job');
+    cancelled.reply({ completion: 'old response' });
+    check(requests.length === 1 && requests[0].input.context === nextOriginal, 'queued edit runs after the old job finishes');
+    requests.shift().reply({ completion: nextOriginal + '\nColorful bedroom.' });
+    check(!edited.hidden, 'new edit preview survives obsolete completion');
+    discard.click();
+
+    box.focus();
+    edit('A woman.', 8);
+    await wait();
+    const automatic = requests.shift();
+    check(automatic && !automatic.input.editInstruction, 'automatic suggestions remain independent of edit instructions');
+    editInstruction.focus();
+    submit.click();
+    check(!requests.length, 'manual edit waits for an in-flight automatic suggestion');
+    automatic.reply({ completion: 'at sunset' });
+    check(requests.length === 1 && requests[0].input.context === 'A woman.', 'manual request follows suggestion without changing prompt');
+    requests.shift().reply({ completion: 'Susan.' });
+    check(box.value === 'A woman.' && edited.value === 'Susan.', 'queued manual request previews normally');
+    imageJobs(1);
+    await wait();
+    check(edited.hidden && submit.disabled && group.checked, 'image generation invalidates previews even without prompt focus');
+    imageJobs(0);
+    await wait();
+    check(!submit.disabled && !requests.length, 'manual edits do not restart automatically after image generation');
+    startPromptEdit().reply({ generation_active: true });
+    await wait();
+    check(edited.hidden && submit.disabled && group.checked, 'server image-generation race does not disable group');
+    imageJobs(0);
+    await wait();
+    const disabledEdit = startPromptEdit();
+    group.click();
+    group.click();
+    disabledEdit.reply({ completion: 'Obsolete.' });
+    check(edited.hidden && group.checked, 'disable then re-enable rejects an in-flight edit');
+    const rebuilding = startPromptEdit();
+    postParamBuildSteps.forEach(step => step());
+    rebuilding.reply({ completion: 'Obsolete after rebuild.' });
+    check(edited.hidden && document.querySelectorAll('#pp_edit_panel').length === 1
+        && editInstruction.value === 'Add a colorful bedroom background.', 'rebuild invalidates result but preserves instruction draft');
+    edit('x'.repeat(8193), 0);
+    submit.click();
+    check(!requests.length && errors.shift()?.includes('8192'), 'reject oversized original prompt before a request');
+    edit('', 0);
+    submit.click();
+    check(!requests.length && errors.shift()?.includes('Enter a prompt'), 'reject empty original prompt before a request');
+    check(!errors.length && !requests.length, 'all expected errors and requests handled');
+    editInstruction.blur();
+    document.getElementById('main_inputs_area').append(originalGroup);
+    hideParamCallbacks.forEach(step => step(groups));
+    postParamBuildSteps.forEach(step => step());
+    check(tab.firstElementChild === originalGroup && document.querySelectorAll('#input_ppmodel').length === 1
+        && tab.querySelectorAll('#pp_prompt_edit').length === 1 && tab.contains(editInstruction),
+        'rebuilding sidebar replaces old inputs and reconnects editors in the same tab');
+    check(requests.shift().api === 'PromptPredictListPresets' && !requests.length, 'rebind rebuilt preset controls once');
     results.textContent = 'Passed';
 }
 run().catch(error => {

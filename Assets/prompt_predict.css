@@ -1,23 +1,24 @@
 .auto-dropdown-box select[data-param_id="pppreset"],
-.auto-dropdown-box select[data-param_id="ppsystemprompt"] {
+.auto-dropdown-box select[data-param_id="ppsystemprompt"],
+.auto-dropdown-box select[data-param_id="ppeditsystemprompt"] {
     flex: 1;
     min-width: 0;
 }
-#pp_preset_edit, #pp_prompt_edit {
+#pp_preset_edit, #pp_prompt_edit, #pp_edit_prompt_edit {
     margin-left: 0.3rem;
 }
-#pp_prompt_modal .modal-dialog {
+.pp-system-prompt-modal .modal-dialog {
     width: min(94vw, 1280px);
     max-width: 94vw;
 }
-#pp_preset_modal .modal-content, #pp_prompt_modal .modal-content {
+#pp_preset_modal .modal-content, .pp-system-prompt-modal .modal-content {
     width: 100%;
     max-height: 90vh;
 }
-#pp_prompt_modal .modal-content {
+.pp-system-prompt-modal .modal-content {
     aspect-ratio: 16 / 9;
 }
-#pp_preset_modal .modal-body, #pp_prompt_modal .modal-body {
+#pp_preset_modal .modal-body, .pp-system-prompt-modal .modal-body {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -40,16 +41,37 @@
     align-items: center;
     gap: 0.5rem;
 }
-.pp-prompt-toolbar input, #pp_prompt_modal textarea {
+.pp-prompt-toolbar input, .pp-system-prompt-modal textarea {
     flex: 1;
     min-height: 0;
     min-width: 0;
 }
-#pp_prompt_modal textarea {
+#pp_edit_panel {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    box-sizing: border-box;
+    flex-basis: 100%;
+    min-width: 0;
+    gap: 0.5rem;
+}
+.prompt-predict-editor textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+}
+.prompt-predict-editor [hidden] {
+    display: none;
+}
+#pp_edit_status {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.pp-system-prompt-modal textarea {
     resize: none;
 }
 @media (max-width: 640px) {
-    #pp_prompt_modal .modal-content {
+    .pp-system-prompt-modal .modal-content {
         height: 85vh;
     }
 }
@@ -84,4 +106,72 @@
     background-color: #505050;
     color: #eee;
     cursor: default;
+}
+#Prompt-Predict-Tab {
+    line-height: 1.4;
+    padding: 0.75rem;
+    box-sizing: border-box;
+    overflow: auto;
+}
+#Prompt-Predict-Tab #auto-group-promptpredict {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+#input_group_promptpredict {
+    position: static;
+    height: auto;
+    display: flex;
+    margin-bottom: 0.6rem;
+    cursor: default;
+}
+#input_group_promptpredict .header-label-wrap {
+    position: static;
+    margin: 0;
+    gap: 0.75rem;
+}
+#input_group_promptpredict .header-label-spacer,
+#input_group_promptpredict .auto-symbol,
+#input_group_promptpredict .header-label-counter {
+    display: none;
+}
+#Prompt-Predict-Tab #input_group_content_promptpredict {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    align-items: start;
+    gap: 0.75rem;
+    padding: 0;
+    max-width: none;
+}
+.pp-section {
+    min-width: 0;
+    padding: 0.75rem;
+    border: 1px solid var(--light-border);
+    border-radius: 0.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+}
+.pp-section h6 {
+    font-weight: bold;
+    margin: 0;
+}
+.pp-section .auto-input {
+    min-width: 0;
+    max-width: none;
+    box-sizing: border-box;
+}
+.pp-section .auto-dropdown-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.pp-section .auto-dropdown-box label {
+    flex-basis: 100%;
+}
+.pp-section .auto-dropdown {
+    max-width: 100%;
+    min-width: 0;
 }

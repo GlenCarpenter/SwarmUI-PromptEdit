@@ -18,6 +18,13 @@ public class PromptPredictExtension : Extension
     private const string ProgressKey = "pp_text_progress";
 
     private const string DefaultPrompt = "Continue the unfinished image prompt in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
+    private const string DefaultEditPrompt = "### Handling edit requests\n"
+        + "When the user asks for an edit (e.g., \u201creplace X with Y,\u201d \u201cchange the location to\u2026,\u201d \u201cmake her wear\u2026,\u201d \u201cswap the characters,\u201d \u201cchange the color of\u2026\u201d):\n\n"
+        + "- Treat the edit instruction as authoritative. Apply the requested changes fully, even if they conflict with earlier descriptions or the original story.\n"
+        + "- Update the character profiles, clothing, setting, colors, or any other visual elements as specified.\n"
+        + "- For the affected scenes (or all scenes if the change is global), rewrite the prompts with the new details.\n"
+        + "- Do not preserve the old description out of continuity loyalty when the user has explicitly asked to change it.\n"
+        + "- If the edit only affects certain scenes, leave the unaffected scenes unchanged unless the user says otherwise.";
     private static readonly PermInfo EditPrompts = Permissions.Register(new("prompt_predict_edit_system_prompts",
         "[Prompt Predict] Edit System Prompts", "Manage your own Prompt Predict system prompts.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly PermInfo EditPresets = Permissions.Register(new("prompt_predict_edit_presets",
@@ -31,7 +38,7 @@ public class PromptPredictExtension : Extension
     private readonly ConcurrentDictionary<string, bool> encoderTypes = new();
 
     /// <summary>Encoder selection and prediction instructions.</summary>
-    private T2IRegisteredParam<string> model, encoderType, systemPrompt, additionalInstructions, preset;
+    private T2IRegisteredParam<string> model, encoderType, systemPrompt, editSystemPrompt, additionalInstructions, preset;
 
     /// <summary>Sampling limits. Output is measured in tokens.</summary>
     private T2IRegisteredParam<int> topK, maxTokens;
@@ -84,6 +91,9 @@ public class PromptPredictExtension : Extension
         systemPrompt = Register<string>(new("[PP] System Prompt", "Choose a saved prompt or None for the model's own template. Use Edit to manage your prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
+        editSystemPrompt = Register<string>(new("[PP] Edit System Prompt", "System prompt for instruction-driven edits only. Use Edit to manage editing prompts separately from autocomplete prompts.",
+            "Default", GetValues: session => ["None", .. PromptsFor(session?.User, editing: true).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
+            ValidateValues: false));
         additionalInstructions = Register<string>(new("[PP] Additional Instructions",
             "Optional guidance for suggestions and rewrites. This does not change your saved system prompt.",
             "", IgnoreIf: "", ViewType: ParamViewType.BIG));
@@ -104,7 +114,7 @@ public class PromptPredictExtension : Extension
         string stored = user?.GetGenericData("PromptPredict", key);
         JObject entries = string.IsNullOrWhiteSpace(stored) ? new JObject() : JObject.Parse(stored);
         // Keep previously customized defaults accessible without overriding the built-in prompt.
-        if (key == "system_prompts" && entries.Remove("Default", out JToken previous))
+        if (key is "system_prompts" or "edit_system_prompts" && entries.Remove("Default", out JToken previous))
         {
             string name = "Previous Default";
             for (int i = 2; entries.ContainsKey(name); i++)
@@ -116,21 +126,22 @@ public class PromptPredictExtension : Extension
         return entries;
     }
 
-    private static JObject PromptsFor(User user)
+    private static JObject PromptsFor(User user, bool editing = false)
     {
-        JObject prompts = ReadLibrary(user, "system_prompts");
-        prompts["Default"] = DefaultPrompt;
+        JObject prompts = ReadLibrary(user, editing ? "edit_system_prompts" : "system_prompts");
+        prompts["Default"] = editing ? DefaultEditPrompt : DefaultPrompt;
         return prompts;
     }
 
-    public static Task<JObject> PromptPredictListSystemPrompts(Session session)
+    public static Task<JObject> PromptPredictListSystemPrompts(Session session,
+        [API.APIParameter("Use the separate instruction-driven editing prompt library.")] bool editing = false)
     {
-        return Task.FromResult(new JObject { ["prompts"] = PromptsFor(session.User) });
+        return Task.FromResult(new JObject { ["prompts"] = PromptsFor(session.User, editing) });
     }
 
     private static Task<JObject> UpdateLibrary(Session session, string key, string name, JToken value, string oldName = "")
     {
-        if (key == "system_prompts" && (name == "Default" || oldName == "Default"))
+        if (key is "system_prompts" or "edit_system_prompts" && (name == "Default" || oldName == "Default"))
         {
             return Task.FromResult(new JObject { ["error"] = "Default is read-only. Edit a copy and save it under a different name." });
         }
@@ -154,14 +165,15 @@ public class PromptPredictExtension : Extension
                 entries[name] = value;
             }
             session.User.SaveGenericData("PromptPredict", key, entries.ToString(Newtonsoft.Json.Formatting.None));
-            return key == "presets" ? PromptPredictListPresets(session) : PromptPredictListSystemPrompts(session);
+            return key == "presets" ? PromptPredictListPresets(session) : PromptPredictListSystemPrompts(session, editing: key == "edit_system_prompts");
         }
     }
 
     public static Task<JObject> PromptPredictSaveSystemPrompt(Session session,
         [API.APIParameter("System prompt name.")] string name,
         [API.APIParameter("System prompt instructions.")] string text,
-        [API.APIParameter("Original name when renaming.")] string oldName = "")
+        [API.APIParameter("Original name when renaming.")] string oldName = "",
+        [API.APIParameter("Save to the separate instruction-driven editing prompt library.")] bool editing = false)
     {
         name = name.Trim();
         if (name.Length == 0 || name.Equals("None", StringComparison.OrdinalIgnoreCase) || name.Contains("///") || name.Any(char.IsControl))
@@ -172,13 +184,14 @@ public class PromptPredictExtension : Extension
         {
             return Task.FromResult(new JObject { ["error"] = "Enter a system prompt of 1 to 8192 characters." });
         }
-        return UpdateLibrary(session, "system_prompts", name, text, oldName);
+        return UpdateLibrary(session, editing ? "edit_system_prompts" : "system_prompts", name, text, oldName);
     }
 
     public static Task<JObject> PromptPredictDeleteSystemPrompt(Session session,
-        [API.APIParameter("Custom system prompt to delete.")] string name)
+        [API.APIParameter("Custom system prompt to delete.")] string name,
+        [API.APIParameter("Delete from the separate instruction-driven editing prompt library.")] bool editing = false)
     {
-        return UpdateLibrary(session, "system_prompts", name, null);
+        return UpdateLibrary(session, editing ? "edit_system_prompts" : "system_prompts", name, null);
     }
 
     private static JObject SamplingPreset(int tokens, double temp, double probability) => new()
@@ -321,12 +334,13 @@ public class PromptPredictExtension : Extension
         return (parts.ToString(Newtonsoft.Json.Formatting.None), guidance);
     }
 
-    [API.APIDescription("Suggests an insertion or rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
+    [API.APIDescription("Suggests an insertion, selection rewrite or instruction-driven full prompt edit without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
     public async Task<JObject> PromptPredictComplete(Session session,
-        [API.APIParameter("Plain prompt before the edit. The combined prompt limit is 8192 characters.")] string context,
+        [API.APIParameter("Plain prompt before an insertion or selection, or the entire prompt including tags for editInstruction. The combined prompt limit is 8192 characters.")] string context,
         [API.APIParameter("Prompt Predict parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
-        [API.APIParameter("Plain prompt after the edit.")] string after = "")
+        [API.APIParameter("Plain prompt after the edit.")] string after = "",
+        [API.APIParameter("Optional instructions to edit the entire context, including prompt tags. Limited to 8192 characters; selected and after must be empty. Uses ppeditsystemprompt and an 8192-token output budget instead of continuation guidance.")] string editInstruction = "")
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
@@ -381,6 +395,15 @@ public class PromptPredictExtension : Extension
             {
                 return new() { ["error"] = "Prompt Predict requires a prompt of 1 to 8192 characters." };
             }
+            if (editInstruction is null || editInstruction.Length > 8192 || (editInstruction.Length > 0 && string.IsNullOrWhiteSpace(editInstruction)))
+            {
+                return new() { ["error"] = "Enter edit instructions of 1 to 8192 characters." };
+            }
+            bool editing = editInstruction.Length > 0;
+            if (editing && (selected.Length > 0 || after.Length > 0))
+            {
+                return new() { ["error"] = "Full prompt editing requires the entire prompt in context, with no selection or after text." };
+            }
             string presetName = input.Get(preset, "Custom");
             if (presetName != "Custom")
             {
@@ -392,15 +415,23 @@ public class PromptPredictExtension : Extension
                 input.Set(temperature, values.Value<double>(temperature.Type.ID));
                 input.Set(topP, values.Value<double>(topP.Type.ID));
             }
-            string choice = input.Get(systemPrompt, "Default");
+            string choice = input.Get(editing ? editSystemPrompt : systemPrompt, "Default");
             // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
-            string instructions = choice == "None" ? null : PromptsFor(session.User)[choice]?.ToString();
+            string instructions = choice == "None" ? null : PromptsFor(session.User, editing)[choice]?.ToString();
             if (choice != "None" && instructions is null)
             {
-                return new() { ["error"] = "Select an existing Prompt Predict system prompt." };
+                return new() { ["error"] = editing ? "Select an existing Prompt Predict edit system prompt."
+                    : "Select an existing Prompt Predict system prompt." };
             }
             string guidance = "";
-            if (selected.Length > 0)
+            if (editing)
+            {
+                guidance = "\nEdit the entire image prompt in the JSON field prompt according to edit_instruction. "
+                    + "Return the complete edited prompt, not just the changes, preserving line breaks and every <...> prompt tag exactly, in the same order. "
+                    + "Do not include surrounding quotes, code fences, JSON or commentary.";
+                context = new JObject { ["prompt"] = context, ["edit_instruction"] = editInstruction }.ToString(Newtonsoft.Json.Formatting.None);
+            }
+            else if (selected.Length > 0)
             {
                 guidance = "\nFor this edit, instead of appending, use the JSON fields before and after as fixed surrounding text. "
                     + "Rewrite only selected, improving its wording while preserving its meaning. Return only the replacement."
@@ -416,7 +447,7 @@ public class PromptPredictExtension : Extension
             {
                 guidance += "\nUse the reference images to guide relevant visual details while respecting the prompt. Return only the requested edit, not an image caption.";
             }
-            string extra = input.Get(additionalInstructions, "").Trim();
+            string extra = editing ? "" : input.Get(additionalInstructions, "").Trim();
             if (extra.Length > 0)
             {
                 guidance = $"\nAdditional instructions: {extra}{guidance}";
@@ -487,7 +518,7 @@ public class PromptPredictExtension : Extension
             JObject sampling = new()
             {
                 ["clip"] = clip, ["prompt"] = context,
-                ["use_default_template"] = true, ["thinking"] = input.Get(thinking), ["max_length"] = input.Get(maxTokens),
+                ["use_default_template"] = true, ["thinking"] = input.Get(thinking), ["max_length"] = editing ? 8192 : input.Get(maxTokens),
                 ["sampling_mode"] = "on", ["sampling_mode.temperature"] = input.Get(temperature),
                 ["sampling_mode.top_k"] = input.Get(topK), ["sampling_mode.top_p"] = input.Get(topP),
                 ["sampling_mode.min_p"] = input.Get(minP), ["sampling_mode.repetition_penalty"] = input.Get(repetitionPenalty),
@@ -537,7 +568,12 @@ public class PromptPredictExtension : Extension
             }
             if (input.ExtraMeta.GetValueOrDefault("custom_promptpredict") is not string text || string.IsNullOrWhiteSpace(text))
             {
-                return new() { ["error"] = "No completion returned. Try disabling Thinking or increasing Max Tokens." };
+                return new() { ["error"] = editing ? "No edited prompt returned. Try disabling Thinking or simplifying the edit instructions."
+                    : "No completion returned. Try disabling Thinking or increasing Max Tokens." };
+            }
+            if (editing && text.Length > 8192)
+            {
+                return new() { ["error"] = "The edited prompt exceeds 8192 characters. Ask for a shorter edit." };
             }
             return new() { ["completion"] = text };
         }

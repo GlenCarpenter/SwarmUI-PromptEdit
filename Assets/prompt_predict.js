@@ -1,3 +1,36 @@
+/** Register before Swarm initializes its movable tabs and restores the selected tab. */
+function addPromptPredictTab() {
+    let item = document.createElement('li');
+    item.className = 'nav-item';
+    item.setAttribute('role', 'presentation');
+    item.innerHTML = `<a class="nav-link translate" id="pp_tab_link" data-bs-toggle="tab" href="#Prompt-Predict-Tab"
+        aria-selected="false" tabindex="-1" role="tab">Prompt Predict</a>`;
+    let tab = createDiv('Prompt-Predict-Tab', 'tab-pane genpage-bottom-tab');
+    tab.setAttribute('role', 'tabpanel');
+    tab.setAttribute('aria-labelledby', 'pp_tab_link');
+    getRequiredElementById('bottombartabcollection').append(item);
+    getRequiredElementById('t2i_bottom_bar_content').append(tab);
+    genTabLayout.managedTabs.push(new MovableGenTab(item.firstElementChild, genTabLayout));
+
+    // A parameter rebuild replaces the sidebar, but not the bottom bar. Retire the old
+    // controls before Swarm binds the new inputs and the preset editors look up their IDs.
+    hideParamCallbacks.push(groups => {
+        let group = document.querySelector('#main_inputs_area #auto-group-promptpredict');
+        if (group) {
+            tab.replaceChildren(group);
+        }
+        if (groups.promptpredict) {
+            groups.promptpredict.visible = 1;
+        }
+        else {
+            tab.replaceChildren();
+        }
+        item.hidden = !groups.promptpredict;
+    });
+}
+
+addPromptPredictTab();
+
 /** Previews prompt edits without modifying the generation input until acceptance. */
 class PromptPredict {
     constructor() {
@@ -34,10 +67,13 @@ class PromptPredict {
         this.groupObserver = new MutationObserver(() => {
             if (!this.enabled) {
                 this.clear();
+                this.discardPromptEdit('Prompt edit discarded because Prompt Predict was disabled.');
             }
+            this.updateEditControls();
         });
         this.onSettingChange = () => {
             this.clear();
+            this.discardPromptEdit('Prompt edit discarded because settings changed.');
             this.syncGeneration();
         };
         this.imageObserver = new MutationObserver(() => {
@@ -47,7 +83,12 @@ class PromptPredict {
         });
         postParamBuildSteps.push(() => this.bindSettings());
         this.bindSettings();
-        this.box.addEventListener('input', () => this.schedule());
+        this.box.addEventListener('input', () => {
+            if (this.promptEdit && this.promptEdit.original != this.box.value) {
+                this.discardPromptEdit('Prompt edit discarded because the original prompt changed.');
+            }
+            this.schedule();
+        });
         this.box.addEventListener('blur', () => this.clear());
         this.box.addEventListener('compositionstart', () => {
             this.composing = true;
@@ -77,6 +118,7 @@ class PromptPredict {
     /** Reconnect to the group when Swarm rebuilds the parameter panel. */
     bindSettings() {
         this.clear();
+        this.discardPromptEdit('Prompt edit discarded because the parameter panel was rebuilt.');
         this.groupObserver.disconnect();
         this.imageObserver.disconnect();
         this.group?.removeEventListener('change', this.onSettingChange);
@@ -88,7 +130,7 @@ class PromptPredict {
         this.group.addEventListener('change', this.onSettingChange);
         document.getElementById('input_ppadditionalinstructions')?.addEventListener('input', this.onSettingChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
-        for (let id of ['model', 'ppmodel', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp', ...this.encoderOverrides.map(p => p.id)]) {
+        for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
             document.getElementById(`input_${id}`)?.addEventListener('change', this.onSettingChange);
             document.getElementById(`input_${id}_toggle`)?.addEventListener('change', this.onSettingChange);
         }
@@ -101,10 +143,188 @@ class PromptPredict {
             }
         }
         let panel = getRequiredElementById('input_group_content_promptpredict');
+        this.layoutTab(panel);
         this.groupObserver.observe(panel, {
             attributes: true, attributeFilter: ['class']
         });
         this.syncGeneration();
+    }
+
+    layoutTab(panel) {
+        let header = getRequiredElementById('input_group_promptpredict');
+        header.classList.add('input-group-noshrink');
+        this.group.setAttribute('aria-label', 'Enable Prompt Predict');
+        if (!panel.querySelector('.pp-section')) {
+            let sections = [
+                ['Edit prompt', ['ppeditsystemprompt']],
+                ['Model', ['ppmodel', 'ppencodertype', 'ppuseimages', 'ppthinking']],
+                ['Suggestions', ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms']],
+                ['Sampling', ['pppreset', 'ppmaxtokens', 'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty']]
+            ];
+            for (let [title, ids] of sections) {
+                let section = document.createElement('section');
+                section.className = 'pp-section';
+                let heading = document.createElement('h6');
+                heading.textContent = title;
+                section.append(heading);
+                for (let id of ids) {
+                    let box = panel.querySelector(`#input_${id}`)?.closest('.auto-input');
+                    if (box) {
+                        box.dataset.visible_controlled = 'true';
+                        box.style.display = '';
+                        section.append(box);
+                    }
+                }
+                panel.append(section);
+            }
+        }
+        this.buildEditControls(panel.querySelector('.pp-section'));
+    }
+
+    buildEditControls(section) {
+        if (!this.editPanel) {
+            this.editPanel = createDiv('pp_edit_panel', 'auto-input prompt-predict-editor');
+            this.editPanel.innerHTML = `
+                <label for="pp_edit_instruction">Edit instructions</label>
+                <textarea id="pp_edit_instruction" class="auto-text auto-text-block" rows="3" maxlength="8192"
+                    placeholder="Instructions for modifying the text of the current prompt."
+                    aria-describedby="pp_edit_status"></textarea>
+                <div class="pp-prompt-toolbar">
+                    <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
+                    <button type="button" class="basic-button" id="pp_edit_apply" hidden>Apply</button>
+                    <button type="button" class="basic-button" id="pp_edit_discard" hidden>Discard</button>
+                </div>
+                <span id="pp_edit_status" role="status" aria-live="polite"></span>
+                <textarea id="pp_edit_result" class="auto-text auto-text-block" rows="8" readonly hidden
+                    aria-label="Edited prompt preview"></textarea>`;
+            this.editInstruction = this.editPanel.querySelector('#pp_edit_instruction');
+            this.editSubmit = this.editPanel.querySelector('#pp_edit_submit');
+            this.editApply = this.editPanel.querySelector('#pp_edit_apply');
+            this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
+            this.editStatus = this.editPanel.querySelector('#pp_edit_status');
+            this.editResult = this.editPanel.querySelector('#pp_edit_result');
+            this.editInstruction.addEventListener('input', () => {
+                this.discardPromptEdit('Prompt edit discarded because edit instructions changed.');
+                this.updateEditControls();
+            });
+            this.editSubmit.addEventListener('click', () => this.submitPromptEdit());
+            this.editDiscard.addEventListener('click', () => this.discardPromptEdit('Prompt edit discarded.'));
+            this.editApply.addEventListener('click', () => {
+                if (!this.promptEditIsCurrent() || !this.promptEdit.completion) {
+                    this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
+                    return;
+                }
+                let text = this.promptEdit.completion;
+                this.discardPromptEdit('Edited prompt applied.');
+                this.clear();
+                this.box.setRangeText(text, 0, this.box.value.length, 'end');
+                triggerChangeFor(this.box);
+            });
+        }
+        section.append(this.editPanel);
+        this.updateEditControls();
+    }
+
+    updateEditControls() {
+        if (!this.editPanel) {
+            return;
+        }
+        this.editInstruction.disabled = !this.enabled;
+        this.editSubmit.disabled = !this.enabled || num_waiting_gens > 0 || !!this.promptEdit || !this.editInstruction.value.trim();
+        this.editApply.hidden = !this.promptEdit?.completion;
+        this.editDiscard.hidden = !this.promptEdit;
+        this.editResult.hidden = !this.promptEdit?.completion;
+    }
+
+    discardPromptEdit(message) {
+        if (this.promptEdit) {
+            this.promptEdit = null;
+            this.editResult.value = '';
+            this.editStatus.textContent = message;
+        }
+        this.updateEditControls();
+    }
+
+    promptEditIsCurrent() {
+        return this.promptEdit && this.enabled && num_waiting_gens == 0
+            && this.promptEdit.original == this.box.value && this.promptEdit.instruction == this.editInstruction.value.trim();
+    }
+
+    reportEditError(error) {
+        this.discardPromptEdit(error);
+        this.editStatus.textContent = error;
+        showError(error);
+    }
+
+    submitPromptEdit() {
+        if (!this.enabled || num_waiting_gens > 0 || this.promptEdit) {
+            return;
+        }
+        let instruction = this.editInstruction.value.trim();
+        if (!instruction || instruction.length > 8192 || !this.box.value.trim() || this.box.value.length > 8192) {
+            this.reportEditError('Enter a prompt and edit instructions, each from 1 to 8192 characters.');
+            return;
+        }
+        this.clear();
+        this.promptEdit = { original: this.box.value, instruction, pending: true };
+        this.editStatus.textContent = this.busy ? 'Waiting for the current suggestion...' : 'Editing prompt...';
+        this.updateEditControls();
+        this.request();
+    }
+
+    requestPromptEdit() {
+        let edit = this.promptEdit;
+        if (!this.promptEditIsCurrent()) {
+            this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
+            return;
+        }
+        let input = this.predictionInput(error => this.reportEditError(error));
+        if (!input) {
+            return;
+        }
+        edit.pending = false;
+        this.busy = true;
+        this.editStatus.textContent = 'Editing prompt...';
+        genericRequest('PromptPredictComplete', { ...input, context: edit.original, editInstruction: edit.instruction }, data => {
+            this.busy = false;
+            this.syncGeneration();
+            if (this.promptEdit == edit && this.promptEditIsCurrent()) {
+                if (data.generation_active) {
+                    this.discardPromptEdit('Prompt editing paused during image generation. Submit again when it finishes.');
+                    reviseStatusBar();
+                }
+                else if (data.interrupted) {
+                    this.discardPromptEdit('Prompt editing interrupted. Submit again to retry.');
+                }
+                else {
+                    let text = data.completion?.trim();
+                    let tags = value => JSON.stringify(value.match(/<[^>]*>/g) || []);
+                    if (!text || text.length > 8192 || tags(text) != tags(edit.original)) {
+                        this.reportEditError('The edited prompt is empty, exceeds 8192 characters, or changes prompt tags. Try different edit instructions.');
+                    }
+                    else if (text == edit.original.trim()) {
+                        this.discardPromptEdit('No changes returned. Try different edit instructions.');
+                    }
+                    else {
+                        edit.completion = text;
+                        this.editResult.value = text;
+                        this.editStatus.textContent = 'Review the edited prompt, then Apply or Discard.';
+                        this.updateEditControls();
+                    }
+                }
+            }
+            else if (this.promptEdit == edit) {
+                this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
+            }
+            this.request();
+        }, 0, error => {
+            this.busy = false;
+            this.syncGeneration();
+            if (this.promptEdit == edit && this.promptEditIsCurrent()) {
+                this.reportEditError(error);
+            }
+            this.request();
+        });
     }
 
     /** Keep the group as the single source of truth, including Swarm's saved toggle. */
@@ -124,6 +344,12 @@ class PromptPredict {
     }
 
     syncGeneration() {
+        if (num_waiting_gens > 0 || !this.enabled) {
+            this.discardPromptEdit(num_waiting_gens > 0
+                ? 'Prompt editing paused during image generation. Submit again when it finishes.'
+                : 'Prompt edit discarded because Prompt Predict was disabled.');
+        }
+        this.updateEditControls();
         if (!this.enabled || document.activeElement != this.box) {
             return;
         }
@@ -158,7 +384,7 @@ class PromptPredict {
         this.original = this.box.value;
         this.start = this.box.selectionStart;
         this.end = this.box.selectionEnd;
-        if (!this.enabled || this.composing || document.activeElement != this.box) {
+        if (!this.enabled || this.composing || this.promptEdit || document.activeElement != this.box) {
             return;
         }
         if (num_waiting_gens > 0) {
@@ -236,10 +462,44 @@ class PromptPredict {
         return text;
     }
 
+    predictionInput(onError) {
+        let input = {};
+        for (let param of this.settings) {
+            input[param.id] = getInputVal(getRequiredElementById(`input_${param.id}`), true);
+        }
+        if (!input.ppmodel || input.ppmodel == '(None)' || input.ppmodel == 'default') {
+            input.ppmodel = 'default';
+            input.model = document.getElementById('input_model')?.value;
+            if (!input.model) {
+                onError('Select a diffusion model or choose a separate Prompt Predict encoder.');
+                return null;
+            }
+            for (let param of this.encoderOverrides) {
+                if (isParamEnabled(param)) {
+                    let value = getInputVal(getRequiredElementById(`input_${param.id}`), true);
+                    if (value) {
+                        input[param.id] = value;
+                    }
+                }
+            }
+        }
+        if (input.ppuseimages === true) {
+            this.addImageContext(input);
+        }
+        return input;
+    }
+
     /** Send only prediction controls, the plain prompt and explicitly enabled image context. */
     request() {
         this.syncGeneration();
-        if (this.busy || !this.pending || !this.eligible()) {
+        if (this.busy) {
+            return;
+        }
+        if (this.promptEdit?.pending) {
+            this.requestPromptEdit();
+            return;
+        }
+        if (!this.pending || !this.eligible()) {
             return;
         }
         this.pending = false;
@@ -251,32 +511,13 @@ class PromptPredict {
         if (!context.trim() && !following.trim() && !selected.trim()) {
             return;
         }
-        let input = {};
-        for (let param of this.settings) {
-            input[param.id] = getInputVal(getRequiredElementById(`input_${param.id}`), true);
-        }
-        if (!input.ppmodel || input.ppmodel == '(None)' || input.ppmodel == 'default') {
-            input.ppmodel = 'default';
-            input.model = document.getElementById('input_model')?.value;
-            if (!input.model) {
-                this.fail('Select a diffusion model or choose a separate Prompt Predict encoder.');
-                return;
-            }
-            for (let param of this.encoderOverrides) {
-                if (isParamEnabled(param)) {
-                    let value = getInputVal(getRequiredElementById(`input_${param.id}`), true);
-                    if (value) {
-                        input[param.id] = value;
-                    }
-                }
-            }
+        let input = this.predictionInput(error => this.fail(error));
+        if (!input) {
+            return;
         }
         input.context = context;
         input.selected = selected;
         input.after = following;
-        if (input.ppuseimages === true) {
-            this.addImageContext(input);
-        }
         let revision = this.revision;
         this.busy = true;
         genericRequest('PromptPredictComplete', input, data => {

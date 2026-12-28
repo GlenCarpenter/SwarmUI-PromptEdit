@@ -1,10 +1,11 @@
 class PromptPredictEditor {
-    constructor(kind) {
+    constructor(kind, editing = false) {
         this.presets = kind == 'Preset';
+        this.editing = editing;
         this.kind = kind;
         this.key = this.presets ? 'presets' : 'prompts';
-        this.prefix = this.presets ? 'pp_preset' : 'pp_prompt';
-        this.dropdownId = this.presets ? 'input_pppreset' : 'input_ppsystemprompt';
+        this.prefix = this.presets ? 'pp_preset' : editing ? 'pp_edit_prompt' : 'pp_prompt';
+        this.dropdownId = this.presets ? 'input_pppreset' : editing ? 'input_ppeditsystemprompt' : 'input_ppsystemprompt';
         this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : ['Default'];
         this.fields = ['ppmaxtokens', 'pptemperature', 'pptopp'];
         postParamBuildSteps.push(() => this.attach());
@@ -28,7 +29,7 @@ class PromptPredictEditor {
             edit.title = `You do not have permission to edit ${this.presets ? 'presets' : 'system prompts'}.`;
         }
         edit.addEventListener('click', () => {
-            genericRequest(`PromptPredictList${this.kind}s`, {}, data => {
+            genericRequest(`PromptPredictList${this.kind}s`, this.editing ? { editing: true } : {}, data => {
                 if (!this.modal) {
                     this.build();
                 }
@@ -110,9 +111,9 @@ class PromptPredictEditor {
     build() {
         this.modal = document.createElement('div');
         let id = this.prefix;
-        let title = this.presets ? 'Presets' : 'System Prompts';
+        let title = this.presets ? 'Presets' : this.editing ? 'Edit System Prompts' : 'System Prompts';
         this.modal.id = `${id}_modal`;
-        this.modal.className = 'modal';
+        this.modal.className = this.presets ? 'modal' : 'modal pp-system-prompt-modal';
         this.modal.tabIndex = -1;
         this.modal.setAttribute('aria-labelledby', `${id}_title`);
         this.modal.innerHTML = `
@@ -239,7 +240,7 @@ class PromptPredictEditor {
             content.inert = false;
             this.saving = false;
         };
-        genericRequest(api, input, data => {
+        genericRequest(api, this.editing ? { ...input, editing: true } : input, data => {
             this.load(data[this.key], input.name);
             finish();
             let name = this.selected;
@@ -258,4 +259,5 @@ class PromptPredictEditor {
 }
 
 new PromptPredictEditor('SystemPrompt');
+new PromptPredictEditor('SystemPrompt', true);
 new PromptPredictEditor('Preset');
