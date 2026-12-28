@@ -8,14 +8,31 @@ using SwarmUI.Text2Image;
 using SwarmUI.Utils;
 using SwarmUI.WebAPI;
 
-namespace PromptPredict;
+namespace PromptEdit;
 
-/// <summary>Adds optional local LLM continuations to the Generate prompt box.</summary>
-[API.APIClass("Standalone ComfyUI prompt completions.")]
-public class PromptPredictExtension : Extension
+/// <summary>Edits the Generate prompt by instruction and optionally suggests inline changes.</summary>
+[API.APIClass("Prompt Edit: ComfyUI prompt editing and suggestions.")]
+public class PromptEditExtension : Extension
 {
     private const string UseModelEncoder = "default";
     private const string ProgressKey = "pp_text_progress";
+    private const string ImageToText = "Image-to-Text";
+    private const string ImageToTextPrompt = """
+        # ROLE
+        You are an image-to-text generator. You take an image as input and create a detailed text-based description of it.
+
+        # OUTPUT RULES (STRICT)
+        - Do NOT include any preamble, meta-commentary such as "the image depicts".
+        - Do not include explanations, apologies, or notes about your process.
+        - Perform all review silently and output only the corrected, final version.
+        - Use detailed and organized natural language that fulfils the requirements below. Start with a summary of the scene, and then move on to the descriptions of the characters, poses, lighting, framing, camera position, and style.
+
+
+        # IMAGE DESCRIPTION REQUIREMENTS
+        1. **Content**: Describe each character's appearance, position, pose, action, and expression. Also mention where each character is located in the frame (e.g. left foreground, center, background right).
+        2. **Details**: Fill in the details of the scene based on your understanding of the image. Include any relevant actions, clothing, scenery, and other objects that are visible.
+        3. **Focus**: Ensure the description focuses on the most prominent elements of the image.
+        """;
 
     private const string DefaultPrompt = "Continue the unfinished image prompt in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
     private const string DefaultEditPrompt = "### Handling edit requests\n"
@@ -26,9 +43,9 @@ public class PromptPredictExtension : Extension
         + "- Do not preserve the old description out of continuity loyalty when the user has explicitly asked to change it.\n"
         + "- If the edit only affects certain scenes, leave the unaffected scenes unchanged unless the user says otherwise.";
     private static readonly PermInfo EditPrompts = Permissions.Register(new("prompt_predict_edit_system_prompts",
-        "[Prompt Predict] Edit System Prompts", "Manage your own Prompt Predict system prompts.", PermissionDefault.USER, Permissions.GroupUser));
+        "[Prompt Edit] Edit System Prompts", "Manage your own Prompt Edit system prompts.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly PermInfo EditPresets = Permissions.Register(new("prompt_predict_edit_presets",
-        "[Prompt Predict] Edit Presets", "Manage your own Prompt Predict sampling presets.", PermissionDefault.USER, Permissions.GroupUser));
+        "[Prompt Edit] Edit Presets", "Manage your own Prompt Edit sampling presets.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly object LibraryWriteLock = new();
 
     /// <summary>Prediction controls, separate from optional image inputs.</summary>
@@ -51,9 +68,9 @@ public class PromptPredictExtension : Extension
 
     public override void OnInit()
     {
-        ScriptFiles.Add("Assets/prompt_predict.js");
+        ScriptFiles.Add("Assets/prompt_edit.js");
         ScriptFiles.Add("Assets/system_prompts.js");
-        StyleSheetFiles.Add("Assets/prompt_predict.css");
+        StyleSheetFiles.Add("Assets/prompt_edit.css");
         API.RegisterAPICall(PromptPredictComplete, false, Permissions.BasicImageGeneration);
         API.RegisterAPICall(PromptPredictListSystemPrompts, false, Permissions.BasicImageGeneration);
         API.RegisterAPICall(PromptPredictSaveSystemPrompt, true, EditPrompts);
@@ -72,7 +89,8 @@ public class PromptPredictExtension : Extension
                 }
             }
         });
-        T2IParamGroup group = new("Prompt Predict", Toggles: true, Open: false);
+        // Swarm auto-enables toggleable groups on field focus. Suggestions have their own switch instead.
+        T2IParamGroup group = new("Prompt Edit", CanShrink: false);
         T2IRegisteredParam<T> Register<T>(T2IParamType type)
         {
             T2IRegisteredParam<T> param = T2IParamTypes.Register<T>(type with
@@ -83,6 +101,7 @@ public class PromptPredictExtension : Extension
             settings.Add(param.Type);
             return param;
         }
+        // Swarm derives IDs from names. Keep the registered prefix for saved values and hide it in the tab.
         model = Register<string>(new("[PP] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
             UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session)]));
         encoderType = Register<string>(new("[PP] Encoder Type", "", "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
@@ -113,15 +132,27 @@ public class PromptPredictExtension : Extension
     {
         string stored = user?.GetGenericData("PromptPredict", key);
         JObject entries = string.IsNullOrWhiteSpace(stored) ? new JObject() : JObject.Parse(stored);
-        // Keep previously customized defaults accessible without overriding the built-in prompt.
-        if (key is "system_prompts" or "edit_system_prompts" && entries.Remove("Default", out JToken previous))
+        // Keep older custom prompts accessible when a built-in takes their name.
+        void PreserveCustom(string builtin)
         {
-            string name = "Previous Default";
+            if (!entries.Remove(builtin, out JToken previous))
+            {
+                return;
+            }
+            string name = $"Previous {builtin}";
             for (int i = 2; entries.ContainsKey(name); i++)
             {
-                name = $"Previous Default {i}";
+                name = $"Previous {builtin} {i}";
             }
             entries[name] = previous;
+        }
+        if (key is "system_prompts" or "edit_system_prompts")
+        {
+            PreserveCustom("Default");
+        }
+        if (key == "edit_system_prompts")
+        {
+            PreserveCustom(ImageToText);
         }
         return entries;
     }
@@ -130,6 +161,10 @@ public class PromptPredictExtension : Extension
     {
         JObject prompts = ReadLibrary(user, editing ? "edit_system_prompts" : "system_prompts");
         prompts["Default"] = editing ? DefaultEditPrompt : DefaultPrompt;
+        if (editing)
+        {
+            prompts[ImageToText] = ImageToTextPrompt;
+        }
         return prompts;
     }
 
@@ -141,13 +176,14 @@ public class PromptPredictExtension : Extension
 
     private static Task<JObject> UpdateLibrary(Session session, string key, string name, JToken value, string oldName = "")
     {
-        if (key is "system_prompts" or "edit_system_prompts" && (name == "Default" || oldName == "Default"))
+        if ((key is "system_prompts" or "edit_system_prompts" && (name == "Default" || oldName == "Default"))
+            || (key == "edit_system_prompts" && (name == ImageToText || oldName == ImageToText)))
         {
-            return Task.FromResult(new JObject { ["error"] = "Default is read-only. Edit a copy and save it under a different name." });
+            return Task.FromResult(new JObject { ["error"] = "Built-in prompts are read-only. Edit a copy and save it under a different name." });
         }
         if (Program.NoPersist || !session.User.MayCreateSessions)
         {
-            return Task.FromResult(new JObject { ["error"] = "Prompt Predict storage is disabled for this session." });
+            return Task.FromResult(new JObject { ["error"] = "Prompt Edit storage is disabled for this session." });
         }
         lock (LibraryWriteLock)
         {
@@ -295,7 +331,7 @@ public class PromptPredictExtension : Extension
         }
         if (images.Count > maxImages || images.Any(image => image?.Type.MetaType != MediaMetaType.Image))
         {
-            throw new SwarmUserErrorException("Prompt Predict accepts up to 50 still images including both frames.");
+            throw new SwarmUserErrorException("Prompt Edit accepts up to 50 still images including both frames.");
         }
         input.Set(T2IParamTypes.PromptImages, images);
         string sizing = ComfyUIBackendExtension.TextEncodedImage.Type.ID;
@@ -334,17 +370,17 @@ public class PromptPredictExtension : Extension
         return (parts.ToString(Newtonsoft.Json.Formatting.None), guidance);
     }
 
-    [API.APIDescription("Suggests an insertion, selection rewrite or instruction-driven full prompt edit without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
+    [API.APIDescription("Creates or edits a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
     public async Task<JObject> PromptPredictComplete(Session session,
-        [API.APIParameter("Plain prompt before an insertion or selection, or the entire prompt including tags for editInstruction. The combined prompt limit is 8192 characters.")] string context,
-        [API.APIParameter("Prompt Predict parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
+        [API.APIParameter("Plain prompt before an insertion or selection, or the entire prompt including tags for editInstruction. Leave empty with editInstruction to create a prompt. The combined prompt limit is 8192 characters.")] string context,
+        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after the edit.")] string after = "",
         [API.APIParameter("Optional instructions to edit the entire context, including prompt tags. Limited to 8192 characters; selected and after must be empty. Uses ppeditsystemprompt and an 8192-token output budget instead of continuation guidance.")] string editInstruction = "")
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
-            return new() { ["error"] = "Prompt Predict requires permission to select models." };
+            return new() { ["error"] = "Prompt Edit requires permission to select models." };
         }
         if (session.WaitingGenerations > 0)
         {
@@ -352,7 +388,7 @@ public class PromptPredictExtension : Extension
         }
         if (WorkflowGenerator.RestrictCustomNodes)
         {
-            return new() { ["error"] = "Prompt Predict needs Swarm's ComfyUI output nodes enabled." };
+            return new() { ["error"] = "Prompt Edit needs Swarm's ComfyUI output nodes enabled." };
         }
         try
         {
@@ -370,7 +406,7 @@ public class PromptPredictExtension : Extension
             {
                 if (string.IsNullOrWhiteSpace(raw["model"]?.ToString()))
                 {
-                    return new() { ["error"] = "Select a diffusion model or choose a separate Prompt Predict encoder." };
+                    return new() { ["error"] = "Select a diffusion model or choose a separate Prompt Edit encoder." };
                 }
                 T2IParamTypes.ApplyParameter(T2IParamTypes.Model.Type.ID, raw["model"].ToString(), input);
                 diffusionModel = input.Get(T2IParamTypes.Model, null);
@@ -388,18 +424,19 @@ public class PromptPredictExtension : Extension
             }
             else if (!ModelsFor(session).Contains(name))
             {
-                return new() { ["error"] = "Select a text-generating model in Prompt Predict." };
-            }
-            if (context is null || selected is null || after is null || (long)context.Length + selected.Length + after.Length > 8192
-                || (string.IsNullOrWhiteSpace(context) && string.IsNullOrWhiteSpace(selected) && string.IsNullOrWhiteSpace(after)))
-            {
-                return new() { ["error"] = "Prompt Predict requires a prompt of 1 to 8192 characters." };
+                return new() { ["error"] = "Select a text-generating model in Prompt Edit." };
             }
             if (editInstruction is null || editInstruction.Length > 8192 || (editInstruction.Length > 0 && string.IsNullOrWhiteSpace(editInstruction)))
             {
                 return new() { ["error"] = "Enter edit instructions of 1 to 8192 characters." };
             }
             bool editing = editInstruction.Length > 0;
+            if (context is null || selected is null || after is null || (long)context.Length + selected.Length + after.Length > 8192
+                || (!editing && string.IsNullOrWhiteSpace(context) && string.IsNullOrWhiteSpace(selected) && string.IsNullOrWhiteSpace(after)))
+            {
+                return new() { ["error"] = "Provide a prompt or instructions to create one. The prompt limit is 8192 characters." };
+            }
+            bool creating = editing && string.IsNullOrWhiteSpace(context);
             if (editing && (selected.Length > 0 || after.Length > 0))
             {
                 return new() { ["error"] = "Full prompt editing requires the entire prompt in context, with no selection or after text." };
@@ -409,22 +446,33 @@ public class PromptPredictExtension : Extension
             {
                 if (PresetsFor(session.User)[presetName] is not JObject values)
                 {
-                    return new() { ["error"] = "Select an existing Prompt Predict preset or Custom." };
+                    return new() { ["error"] = "Select an existing Prompt Edit preset or Custom." };
                 }
                 input.Set(maxTokens, values.Value<int>(maxTokens.Type.ID));
                 input.Set(temperature, values.Value<double>(temperature.Type.ID));
                 input.Set(topP, values.Value<double>(topP.Type.ID));
             }
             string choice = input.Get(editing ? editSystemPrompt : systemPrompt, "Default");
+            bool describing = editing && choice == ImageToText;
             // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
             string instructions = choice == "None" ? null : PromptsFor(session.User, editing)[choice]?.ToString();
             if (choice != "None" && instructions is null)
             {
-                return new() { ["error"] = editing ? "Select an existing Prompt Predict edit system prompt."
-                    : "Select an existing Prompt Predict system prompt." };
+                return new() { ["error"] = editing ? "Select an existing Edit System Prompt."
+                    : "Select an existing Suggestions System Prompt." };
             }
             string guidance = "";
-            if (editing)
+            if (describing)
+            {
+                context = editInstruction;
+            }
+            else if (creating)
+            {
+                guidance = "\nCreate a new, self-contained image generation prompt from the user's instructions. "
+                    + "Describe the requested scene in concrete visual detail. Return only the finished prompt, without tags, surrounding quotes, code fences or commentary.";
+                context = editInstruction;
+            }
+            else if (editing)
             {
                 guidance = "\nEdit the entire image prompt in the JSON field prompt according to edit_instruction. "
                     + "Return the complete edited prompt, not just the changes, preserving line breaks and every <...> prompt tag exactly, in the same order. "
@@ -443,9 +491,15 @@ public class PromptPredictExtension : Extension
                 (context, guidance) = InsertionContext(context, after);
             }
             int imageCount = input.Get(useImages, false) ? AddImageContext(input, raw) : 0;
-            if (imageCount > 0)
+            if (describing && imageCount == 0)
             {
-                guidance += "\nUse the reference images to guide relevant visual details while respecting the prompt. Return only the requested edit, not an image caption.";
+                return new() { ["error"] = "Image-to-Text requires a reference image." };
+            }
+            if (imageCount > 0 && !describing)
+            {
+                guidance += creating
+                    ? "\nUse the reference images to describe the visible distinguishing features of the requested subjects accurately, placing them in the requested scene rather than simply captioning the images."
+                    : "\nUse the reference images to guide relevant visual details while respecting the prompt. Return only the requested edit, not an image caption.";
             }
             string extra = editing ? "" : input.Get(additionalInstructions, "").Trim();
             if (extra.Length > 0)
@@ -507,7 +561,7 @@ public class PromptPredictExtension : Extension
                 clip = graph.CurrentTextEnc?.Path;
                 if (clip is null)
                 {
-                    return new() { ["error"] = "This diffusion model has no text encoder. Choose a separate Prompt Predict encoder." };
+                    return new() { ["error"] = "This diffusion model has no text encoder. Choose a separate Prompt Edit encoder." };
                 }
             }
             else

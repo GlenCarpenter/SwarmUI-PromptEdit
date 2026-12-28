@@ -67,6 +67,22 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+#pp_reference_drop {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 4rem;
+    padding: 0.5rem;
+    border: 1px dashed currentColor;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#pp_reference_drop img {
+    max-width: 40%;
+    max-height: 6rem;
+    object-fit: contain;
+}
 .pp-system-prompt-modal textarea {
     resize: none;
 }
@@ -107,37 +123,23 @@
     color: #eee;
     cursor: default;
 }
-#Prompt-Predict-Tab {
+#Prompt-Edit-Tab {
     line-height: 1.4;
     padding: 0.75rem;
     box-sizing: border-box;
     overflow: auto;
 }
-#Prompt-Predict-Tab #auto-group-promptpredict {
+#Prompt-Edit-Tab #auto-group-promptedit {
     max-width: none;
     margin: 0;
     padding: 0;
     border: 0;
     background: transparent;
 }
-#input_group_promptpredict {
-    position: static;
-    height: auto;
-    display: flex;
-    margin-bottom: 0.6rem;
-    cursor: default;
-}
-#input_group_promptpredict .header-label-wrap {
-    position: static;
-    margin: 0;
-    gap: 0.75rem;
-}
-#input_group_promptpredict .header-label-spacer,
-#input_group_promptpredict .auto-symbol,
-#input_group_promptpredict .header-label-counter {
+#input_group_promptedit {
     display: none;
 }
-#Prompt-Predict-Tab #input_group_content_promptpredict {
+#Prompt-Edit-Tab #input_group_content_promptedit {
     display: grid !important;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
     align-items: start;
@@ -155,6 +157,9 @@
     gap: 0.5rem;
 }
 .pp-section h6 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     font-weight: bold;
     margin: 0;
 }

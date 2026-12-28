@@ -1,23 +1,16 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Prompt Predict browser checks</title>
-<link rel="stylesheet" href="../Assets/prompt_predict.css">
+<title>Prompt Edit browser checks</title>
+<link rel="stylesheet" href="../Assets/prompt_edit.css">
 <pre id="results">Running...</pre>
 <span id="num_jobs_span"></span>
 <div id="alt_prompt_region" style="position:relative; margin-top:5em">
     <textarea id="alt_prompt_textbox" cols="60"></textarea>
 </div>
 <div id="main_inputs_area">
-<div class="input-group" id="auto-group-promptpredict">
-<div id="input_group_promptpredict" class="input-group-header">
-    <span class="header-label-wrap"><span class="header-label">Prompt Predict</span>
-        <span class="form-check form-switch toggle-switch group-toggler-switch">
-            <input class="auto-slider-toggle form-check-input" id="input_group_content_promptpredict_toggle" type="checkbox" checked>
-            <span class="auto-slider-toggle-content"></span>
-        </span>
-    </span>
-</div>
-<div id="input_group_content_promptpredict" class="input-group-content" style="display:none">
+<div class="input-group" id="auto-group-promptedit">
+<div id="input_group_promptedit" class="input-group-header">Prompt Edit</div>
+<div id="input_group_content_promptedit" class="input-group-content" style="display:none">
 <select id="input_pppreset"><option>Short</option><option selected>Medium</option><option>Long</option><option>Custom</option></select>
 <input id="input_ppmaxtokens" type="number" value="24">
 <input id="input_pptemperature" type="number" step="0.01" value="0.45">
@@ -58,20 +51,22 @@ class MovableGenTab {
         this.contentElem = document.querySelector(link.hash);
     }
 }
-for (const control of document.querySelectorAll('#input_group_content_promptpredict > *')) {
+for (const control of document.querySelectorAll('#input_group_content_promptedit > *')) {
     const wrapper = document.createElement('div');
     wrapper.className = 'auto-input';
+    const name = control.id === 'input_ppmodel' ? 'Model' : control.id.slice(8);
+    wrapper.innerHTML = `<span class="auto-input-name"><span class="translate" data-pretranslated="[PP] ${name}">[PP] ${name}</span></span>`;
     control.before(wrapper);
     wrapper.append(control);
 }
-const originalGroup = document.getElementById('auto-group-promptpredict').cloneNode(true);
+const originalGroup = document.getElementById('auto-group-promptedit').cloneNode(true);
 let num_waiting_gens = 0;
 const reviseStatusBar = () => imageJobs(1);
 function imageJobs(count) {
     num_waiting_gens = count;
     document.getElementById('num_jobs_span').textContent = count ? `${count} jobs` : '';
 }
-const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'ppeditsystemprompt', 'ppadditionalinstructions', 'pppreset', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
+const gen_param_types = [...originalGroup.querySelectorAll('[id^=input_pp]')].map(control => ({ id: control.id.slice(6), group: { id: 'promptedit' } }));
 gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
 gen_param_types.push({ id: 'qwenmodel', type: 'model', subtype: 'Clip' }, { id: 'gemmamodel', type: 'model', subtype: 'Clip' });
 const isParamEnabled = param => !document.getElementById(`input_${param.id}`).disabled;
@@ -85,7 +80,11 @@ const triggerChangeFor = box => {
     box.dispatchEvent(new Event('input'));
     box.dispatchEvent(new Event('change'));
 };
-const getCookie = () => null;
+const translate = name => name;
+const cookies = new Map([['group_toggle_promptpredict', 'yes']]);
+const getCookie = key => cookies.get(key);
+const setCookie = (key, value) => cookies.set(key, value);
+const getParamMemoryDays = () => 1;
 const genericRequest = (api, input, reply, depth, fail) => requests.push({ api, input, reply, fail });
 const permissions = { hasPermission: name => ['prompt_predict_edit_system_prompts', 'prompt_predict_edit_presets'].includes(name) };
 const $ = element => ({ modal(action) {
@@ -107,7 +106,7 @@ const refreshParameterValues = (_, type, done) => {
 };
 const showError = message => errors.push(message);
 </script>
-<script src="../Assets/prompt_predict.js"></script>
+<script src="../Assets/prompt_edit.js"></script>
 <script src="../Assets/system_prompts.js"></script>
 <script>
 const results = document.getElementById('results');
@@ -127,19 +126,25 @@ function key(key) {
     box.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 }
 async function run() {
-    const groups = { promptpredict: { visible: 0 } };
+    const groups = { promptedit: { visible: 0 } };
     hideParamCallbacks.forEach(step => step(groups));
     sessionReadyCallbacks[0]();
     const button = document.querySelector('.prompt-predict-preview');
     postParamBuildSteps.forEach(step => step());
     postParamBuildSteps.forEach(step => step());
-    const tab = document.querySelector('#t2i_bottom_bar_content > #Prompt-Predict-Tab');
+    const tab = document.querySelector('#t2i_bottom_bar_content > #Prompt-Edit-Tab');
     check(genTabLayout.managedTabs.length === 1 && genTabLayout.managedTabs[0].contentElem === tab
-        && document.querySelector('#bottombartabcollection a').textContent === 'Prompt Predict', 'register native bottom bar tab');
-    check(!document.querySelector('#main_inputs_area #auto-group-promptpredict') && tab.querySelector('#input_group_content_promptpredict_toggle')
-        && tab.querySelectorAll('.pp-section').length === 4 && tab.querySelectorAll('.pp-section [id^=input_pp]').length === 15,
+        && document.querySelector('#bottombartabcollection a').textContent === 'Prompt Edit', 'register native bottom bar tab');
+    const group = document.getElementById('pp_suggestions_enabled');
+    const parameters = tab.querySelector('#input_ppmodel').closest('.pp-section');
+    check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_ppsystemprompt'))
+        && parameters.contains(tab.querySelector('#input_pppreset')), 'saved switch belongs to Suggestions and sampling shares model section');
+    check(!tab.textContent.includes('[PP]') && tab.textContent.includes('Suggestions System Prompt')
+        && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels with stable parameter IDs');
+    check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
+        && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_pp]').length === 15,
         'move toggle and all controls out of the sidebar without duplicates');
-    check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptpredict.visible,
+    check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptedit.visible,
         'closed sidebar state and sidebar filtering do not hide the tab controls');
     check(document.querySelectorAll('#pp_edit_panel').length === 1, 'one instruction editor after rebinding');
     const preset = document.getElementById('input_pppreset');
@@ -210,11 +215,19 @@ async function run() {
     document.getElementById('pp_edit_prompt_edit').click();
     const editLibrary = requests.shift();
     check(editLibrary.api === 'PromptPredictListSystemPrompts' && editLibrary.input.editing === true, 'load separate editing prompt library');
-    editLibrary.reply({ prompts: { Default: 'Treat requested edits as authoritative.' } });
+    const imagePrompt = 'Describe the scene and characters.';
+    editLibrary.reply({ prompts: { Default: 'Treat requested edits as authoritative.', 'Image-to-Text': imagePrompt } });
     const editModal = document.getElementById('pp_edit_prompt_modal');
     check(editModal.querySelector('textarea').readOnly && editModal.querySelector('textarea').value === 'Treat requested edits as authoritative.'
         && modal.querySelector('textarea').value === 'One word', 'editing Default is independent and read-only');
+    const editList = editModal.querySelector('select');
+    editList.value = 'Image-to-Text';
+    triggerChangeFor(editList);
+    check(editModal.querySelector('textarea').readOnly && editModal.querySelector('#pp_edit_prompt_delete').disabled,
+        'Image-to-Text is a protected editing prompt');
     editModal.querySelector('#pp_edit_prompt_save').click();
+    check(editModal.querySelector('textarea').value === imagePrompt && !editModal.querySelector('textarea').readOnly,
+        'copy the selected image prompt rather than Default');
     editModal.querySelector('input').value = 'Brief';
     editModal.querySelector('textarea').value = 'Apply edits fully and keep unaffected scenes unchanged.';
     editModal.querySelector('#pp_edit_prompt_save').click();
@@ -229,7 +242,7 @@ async function run() {
     editModal.querySelector('#pp_edit_prompt_save').click();
     const renameEditPrompt = requests.shift();
     check(renameEditPrompt.input.editing === true && renameEditPrompt.input.oldName === 'Brief', 'rename stays in editing library');
-    renameEditPrompt.reply({ prompts: { Default: 'Treat requested edits as authoritative.', 'Scene Edits': saveEditPrompt.input.text } });
+    renameEditPrompt.reply({ prompts: { Default: 'Treat requested edits as authoritative.', 'Image-to-Text': imagePrompt, 'Scene Edits': saveEditPrompt.input.text } });
     editModal.querySelector('#pp_edit_prompt_close').click();
     check(editSystemPrompt.value === 'Scene Edits' && document.getElementById('input_ppsystemprompt').value === 'Brief',
         'edit system prompt selection does not change autocomplete system prompt');
@@ -320,7 +333,7 @@ async function run() {
     check(vision.input.promptimages.join(',') === 'inputs/first.png,inputs/second.png', 'still attachments in order');
     check(vision.input.initimage === 'inputs/start.png' && vision.input.videoendimage === 'inputs/end.png'
         && vision.input.textencodedimage === 'small', 'frame sources and sizing');
-    document.querySelector('img').remove();
+    document.querySelector('#alt_prompt_image_area img').remove();
     await wait();
     vision.reply({ completion: 'sunny' });
     key('Tab');
@@ -335,7 +348,6 @@ async function run() {
     visionRewrite.reply({ completion: 'beach' });
     key('Tab');
     check(box.value === 'a beach', 'image-guided rewrite');
-    const group = document.getElementById('input_group_content_promptpredict_toggle');
     edit('a scene', 7);
     await wait();
     const inFlight = requests.shift();
@@ -400,7 +412,7 @@ async function run() {
     }
     box.blur();
     check(!errors.length, 'no unexpected errors from existing controls');
-    group.click();
+    check(!group.checked && getCookie('group_toggle_promptpredict') === 'no', 'prediction failure disables only suggestions');
     const editInstruction = document.getElementById('pp_edit_instruction');
     const autoApply = document.getElementById('pp_edit_auto_apply');
     const submit = document.getElementById('pp_edit_submit');
@@ -435,6 +447,8 @@ async function run() {
         && named.input.promptimages.join(',') === 'inputs/second.png', 'reuse model and enabled image context');
     check(named.input.ppeditsystemprompt === 'Scene Edits' && named.input.ppsystemprompt === 'Brief', 'send independent edit system prompt selection');
     named.reply({ completion: replacement });
+    check(!group.checked, 'manual submissions work without enabling suggestions');
+    group.click();
     check(!autoApply.checked && document.activeElement === apply, 'manual review defaults to keyboard-ready Apply');
     check(edited.value === replacement && !edited.hidden && !apply.hidden && box.value === original,
         'full multiline replacement remains a preview until Apply');
@@ -483,9 +497,9 @@ async function run() {
     changedInstructions.fail('obsolete edit failure');
     check(group.checked && !errors.length && edited.hidden, 'instruction changes invalidate even late errors');
     const changedSettings = startPromptEdit();
-    document.getElementById('input_ppsystemprompt').dispatchEvent(new Event('change'));
+    document.getElementById('input_ppmodel').dispatchEvent(new Event('change'));
     changedSettings.reply({ completion: 'obsolete settings' });
-    check(edited.hidden && editStatus.textContent.includes('settings changed'), 'system prompt changes invalidate edits');
+    check(edited.hidden && editStatus.textContent.includes('settings changed'), 'shared model changes invalidate edits');
     const changedEditSystem = startPromptEdit();
     editSystemPrompt.value = 'None';
     triggerChangeFor(editSystemPrompt);
@@ -543,9 +557,10 @@ async function run() {
     await wait();
     const disabledEdit = startPromptEdit();
     group.click();
-    group.click();
-    disabledEdit.reply({ completion: 'Obsolete.' });
-    check(edited.hidden && group.checked, 'disable then re-enable rejects an in-flight edit');
+    document.getElementById('input_ppsystemprompt').dispatchEvent(new Event('change'));
+    disabledEdit.reply({ completion: 'Independent edit.' });
+    check(!edited.hidden && !group.checked, 'suggestion settings and switch leave in-flight edits intact');
+    discard.click();
     const rebuilding = startPromptEdit();
     postParamBuildSteps.forEach(step => step());
     rebuilding.reply({ completion: 'Obsolete after rebuild.' });
@@ -555,8 +570,61 @@ async function run() {
     submit.click();
     check(!requests.length && errors.shift()?.includes('8192'), 'reject oversized original prompt before a request');
     edit('', 0);
-    submit.click();
-    check(!requests.length && errors.shift()?.includes('Enter a prompt'), 'reject empty original prompt before a request');
+    const useImages = document.getElementById('input_ppuseimages');
+    useImages.checked = false;
+    triggerChangeFor(useImages);
+    instruction('Create a prompt about a dog riding a skateboard.');
+    const create = startPromptEdit();
+    check(create.input.context === '' && create.input.editInstruction === editInstruction.value
+        && !create.input.promptimages && editStatus.textContent.includes('Creating'), 'create from instructions alone');
+    create.reply({ completion: 'A dog balancing on a skateboard.' });
+    check(box.value === '' && !edited.hidden && document.activeElement === apply, 'preview new prompt before applying');
+    apply.click();
+    check(box.value === 'A dog balancing on a skateboard.', 'apply new prompt to empty field');
+
+    const drop = document.getElementById('pp_reference_drop');
+    const remove = document.getElementById('pp_reference_remove');
+    function dropFile(file) {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(file);
+        drop.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    }
+    edit('  ', 0);
+    instruction('Show this dog on a skateboard. Describe the dog in detail.');
+    dropFile(new File(['not an image'], 'invalid.txt', { type: 'text/plain' }));
+    check(errors.shift()?.includes('JPEG') && remove.hidden, 'reject unsupported references');
+    const png = await new Promise(resolve => document.createElement('canvas').toBlob(resolve));
+    dropFile(new File([png], 'dog.png', { type: 'image/png' }));
+    check(submit.disabled, 'wait for the dropped reference to decode');
+    for (let i = 0; i < 30 && submit.disabled; i++) {
+        await wait();
+    }
+    check(!drop.querySelector('img').hidden && drop.textContent.includes('dog.png'), 'show the decoded reference');
+    instruction('');
+    check(submit.disabled, 'image alone does not submit in normal edit mode');
+    editSystemPrompt.value = 'Image-to-Text';
+    triggerChangeFor(editSystemPrompt);
+    const describe = startPromptEdit();
+    check(describe.input.ppeditsystemprompt === 'Image-to-Text' && describe.input.promptimages.length === 1
+        && describe.input.editInstruction.includes('Describe') && describe.input.context === '', 'image-only description request');
+    describe.reply({ completion: 'A dog sits in the foreground.' });
+    check(!edited.hidden && box.value === '  ', 'image description uses the existing preview');
+    discard.click();
+    instruction('Focus on the dog.');
+    const withReference = startPromptEdit();
+    check(withReference.input.editInstruction === 'Focus on the dog.', 'optional description instructions are sent');
+    check(withReference.input.ppuseimages && withReference.input.promptimages.length === 1
+        && withReference.input.promptimages[0].startsWith('data:image/png;base64,') && !useImages.checked
+        && !withReference.input.initimage, 'explicit reference does not opt in to other image sources');
+    remove.click();
+    withReference.reply({ completion: 'Obsolete dog description.' });
+    check(edited.hidden && box.value === '  ' && remove.hidden, 'removing a reference invalidates its pending result');
+    check(submit.disabled, 'Image-to-Text requires an image even with instructions');
+    editSystemPrompt.value = 'Default';
+    triggerChangeFor(editSystemPrompt);
+    const noReference = startPromptEdit();
+    check(!noReference.input.promptimages && !noReference.input.ppuseimages, 'removed reference is not sent again');
+    noReference.reply({ interrupted: true });
     check(!errors.length && !requests.length, 'all expected errors and requests handled');
     editInstruction.blur();
     document.getElementById('main_inputs_area').append(originalGroup);

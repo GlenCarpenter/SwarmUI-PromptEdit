@@ -1,4 +1,4 @@
-class PromptPredictEditor {
+class PromptLibraryEditor {
     constructor(kind, editing = false) {
         this.presets = kind == 'Preset';
         this.editing = editing;
@@ -6,7 +6,7 @@ class PromptPredictEditor {
         this.key = this.presets ? 'presets' : 'prompts';
         this.prefix = this.presets ? 'pp_preset' : editing ? 'pp_edit_prompt' : 'pp_prompt';
         this.dropdownId = this.presets ? 'input_pppreset' : editing ? 'input_ppeditsystemprompt' : 'input_ppsystemprompt';
-        this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : ['Default'];
+        this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : editing ? ['Default', 'Image-to-Text'] : ['Default'];
         this.fields = ['ppmaxtokens', 'pptemperature', 'pptopp'];
         postParamBuildSteps.push(() => this.attach());
     }
@@ -99,19 +99,13 @@ class PromptPredictEditor {
     }
 
     reportError(error) {
-        let group = document.getElementById('input_group_content_promptpredict_toggle');
-        if (group?.checked && !group.disabled) {
-            showError(error);
-        }
-        else {
-            console.warn(`Prompt Predict ${this.key}: ${error}`);
-        }
+        showError(error);
     }
 
     build() {
         this.modal = document.createElement('div');
         let id = this.prefix;
-        let title = this.presets ? 'Presets' : this.editing ? 'Edit System Prompts' : 'System Prompts';
+        let title = this.presets ? 'Presets' : this.editing ? 'Edit System Prompts' : 'Suggestions System Prompts';
         this.modal.id = `${id}_modal`;
         this.modal.className = this.presets ? 'modal' : 'modal pp-system-prompt-modal';
         this.modal.tabIndex = -1;
@@ -120,7 +114,7 @@ class PromptPredictEditor {
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title" id="${id}_title">Prompt Predict ${title}</h5>
+                        <h5 class="modal-title" id="${id}_title">Prompt Edit: ${title}</h5>
                     </div>
                     <div class="modal-body">
                         <div class="pp-prompt-toolbar">
@@ -163,14 +157,15 @@ class PromptPredictEditor {
         this.save = this.modal.querySelector(`#${id}_save`);
         this.save.onclick = () => {
             if (this.name.readOnly) {
+                let text = this.entries[this.selected];
                 this.select('');
-                this.inputs[0].value = this.entries.Default;
+                this.inputs[0].value = text;
                 this.name.focus();
                 return;
             }
             let name = this.name.value.trim();
-            if (!this.presets && name == 'Default') {
-                this.reportError('Default is read-only. Enter a different name.');
+            if (!this.presets && this.builtins.includes(name)) {
+                this.reportError(`${name} is read-only. Enter a different name.`);
                 return;
             }
             if (![...this.inputs].every(input => input.reportValidity())) {
@@ -218,7 +213,7 @@ class PromptPredictEditor {
 
     select(name) {
         this.selected = this.list.value = this.name.value = name;
-        let readOnly = !this.presets && name == 'Default';
+        let readOnly = !this.presets && this.builtins.includes(name);
         this.name.readOnly = readOnly;
         this.save.textContent = readOnly ? 'Edit Copy' : 'Save';
         for (let input of this.inputs) {
@@ -258,6 +253,6 @@ class PromptPredictEditor {
     }
 }
 
-new PromptPredictEditor('SystemPrompt');
-new PromptPredictEditor('SystemPrompt', true);
-new PromptPredictEditor('Preset');
+new PromptLibraryEditor('SystemPrompt');
+new PromptLibraryEditor('SystemPrompt', true);
+new PromptLibraryEditor('Preset');

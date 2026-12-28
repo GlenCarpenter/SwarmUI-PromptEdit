@@ -1,11 +1,11 @@
 /** Register before Swarm initializes its movable tabs and restores the selected tab. */
-function addPromptPredictTab() {
+function addPromptEditTab() {
     let item = document.createElement('li');
     item.className = 'nav-item';
     item.setAttribute('role', 'presentation');
-    item.innerHTML = `<a class="nav-link translate" id="pp_tab_link" data-bs-toggle="tab" href="#Prompt-Predict-Tab"
-        aria-selected="false" tabindex="-1" role="tab">Prompt Predict</a>`;
-    let tab = createDiv('Prompt-Predict-Tab', 'tab-pane genpage-bottom-tab');
+    item.innerHTML = `<a class="nav-link translate" id="pp_tab_link" data-bs-toggle="tab" href="#Prompt-Edit-Tab"
+        aria-selected="false" tabindex="-1" role="tab">Prompt Edit</a>`;
+    let tab = createDiv('Prompt-Edit-Tab', 'tab-pane genpage-bottom-tab');
     tab.setAttribute('role', 'tabpanel');
     tab.setAttribute('aria-labelledby', 'pp_tab_link');
     getRequiredElementById('bottombartabcollection').append(item);
@@ -15,24 +15,28 @@ function addPromptPredictTab() {
     // A parameter rebuild replaces the sidebar, but not the bottom bar. Retire the old
     // controls before Swarm binds the new inputs and the preset editors look up their IDs.
     hideParamCallbacks.push(groups => {
-        let group = document.querySelector('#main_inputs_area #auto-group-promptpredict');
+        let group = document.querySelector('#main_inputs_area #auto-group-promptedit');
         if (group) {
             tab.replaceChildren(group);
         }
-        if (groups.promptpredict) {
-            groups.promptpredict.visible = 1;
+        if (groups.promptedit) {
+            groups.promptedit.visible = 1;
+            // Swarm resets this flag on every filter pass. Only our text requests need these values.
+            for (let box of tab.querySelectorAll('.auto-input')) {
+                box.dataset.disabled = 'true';
+            }
         }
         else {
             tab.replaceChildren();
         }
-        item.hidden = !groups.promptpredict;
+        item.hidden = !groups.promptedit;
     });
 }
 
-addPromptPredictTab();
+addPromptEditTab();
 
 /** Previews prompt edits without modifying the generation input until acceptance. */
-class PromptPredict {
+class PromptEditor {
     constructor() {
         this.box = getRequiredElementById('alt_prompt_textbox');
         this.revision = 0;
@@ -64,13 +68,19 @@ class PromptPredict {
         this.statusObserver.observe(getRequiredElementById('num_jobs_span'), { childList: true });
         this.box.addEventListener('scroll', () => this.render());
         new ResizeObserver(() => this.render()).observe(this.box);
-        this.groupObserver = new MutationObserver(() => {
-            if (!this.enabled) {
-                this.clear();
-                this.discardPromptEdit('Prompt edit discarded because Prompt Predict was disabled.');
-            }
-            this.updateEditControls();
+        this.suggestions = document.createElement('input');
+        this.suggestions.type = 'checkbox';
+        this.suggestions.id = 'pp_suggestions_enabled';
+        this.suggestions.className = 'form-check-input';
+        this.suggestions.setAttribute('role', 'switch');
+        this.suggestions.setAttribute('aria-label', 'Enable suggestions');
+        this.suggestions.checked = getCookie('group_toggle_promptpredict') == 'yes';
+        this.suggestions.addEventListener('change', () => {
+            setCookie('group_toggle_promptpredict', this.suggestions.checked ? 'yes' : 'no', getParamMemoryDays());
+            this.clear();
+            this.syncGeneration();
         });
+        this.onSuggestionChange = () => this.clear();
         this.onSettingChange = () => {
             this.clear();
             this.discardPromptEdit('Prompt edit discarded because settings changed.');
@@ -119,22 +129,21 @@ class PromptPredict {
     bindSettings() {
         this.clear();
         this.discardPromptEdit('Prompt edit discarded because the parameter panel was rebuilt.');
-        this.groupObserver.disconnect();
         this.imageObserver.disconnect();
-        this.group?.removeEventListener('change', this.onSettingChange);
-        this.group = document.getElementById('input_group_content_promptpredict_toggle');
-        if (!this.group) {
+        let panel = document.getElementById('input_group_content_promptedit');
+        if (!panel) {
             return;
         }
-        this.settings = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptpredict');
-        this.group.addEventListener('change', this.onSettingChange);
-        document.getElementById('input_ppadditionalinstructions')?.addEventListener('input', this.onSettingChange);
+        this.settings = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptedit');
+        document.getElementById('input_ppadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
         for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
-            document.getElementById(`input_${id}`)?.addEventListener('change', this.onSettingChange);
+            let suggestionOnly = ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms', 'ppmaxtokens'].includes(id);
+            document.getElementById(`input_${id}`)?.addEventListener('change', suggestionOnly ? this.onSuggestionChange : this.onSettingChange);
             document.getElementById(`input_${id}_toggle`)?.addEventListener('change', this.onSettingChange);
         }
         this.useImages = document.getElementById('input_ppuseimages');
+        this.editSystemPrompt = getRequiredElementById('input_ppeditsystemprompt');
         this.useImages?.addEventListener('change', this.onSettingChange);
         for (let id of ['alt_prompt_image_area', 'input_initimage', 'input_videoendimage']) {
             let element = document.getElementById(id);
@@ -142,34 +151,45 @@ class PromptPredict {
                 this.imageObserver.observe(element, { childList: true, subtree: true, attributeFilter: ['data-filedata'] });
             }
         }
-        let panel = getRequiredElementById('input_group_content_promptpredict');
         this.layoutTab(panel);
-        this.groupObserver.observe(panel, {
-            attributes: true, attributeFilter: ['class']
-        });
         this.syncGeneration();
     }
 
     layoutTab(panel) {
-        let header = getRequiredElementById('input_group_promptpredict');
-        header.classList.add('input-group-noshrink');
-        this.group.setAttribute('aria-label', 'Enable Prompt Predict');
         if (!panel.querySelector('.pp-section')) {
             let sections = [
                 ['Edit prompt', ['ppeditsystemprompt']],
-                ['Model', ['ppmodel', 'ppencodertype', 'ppuseimages', 'ppthinking']],
-                ['Suggestions', ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms']],
-                ['Sampling', ['pppreset', 'ppmaxtokens', 'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty']]
+                ['Parameters', ['ppmodel', 'ppencodertype', 'ppuseimages', 'ppthinking', 'pppreset',
+                    'ppmaxtokens', 'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty']],
+                ['Suggestions', ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms']]
             ];
             for (let [title, ids] of sections) {
                 let section = document.createElement('section');
                 section.className = 'pp-section';
                 let heading = document.createElement('h6');
                 heading.textContent = title;
+                if (title == 'Suggestions') {
+                    let toggle = createSpan(null, 'form-check form-switch');
+                    toggle.append(this.suggestions);
+                    heading.append(toggle);
+                }
                 section.append(heading);
                 for (let id of ids) {
-                    let box = panel.querySelector(`#input_${id}`)?.closest('.auto-input');
+                    let control = panel.querySelector(`#input_${id}`);
+                    let box = control?.closest('.auto-input');
                     if (box) {
+                        let label = box.querySelector('.auto-input-name .translate');
+                        let registered = label?.dataset.pretranslated || control.dataset.name;
+                        let name = id == 'ppsystemprompt' ? 'Suggestions System Prompt' : registered?.replace(/^\[PP\] /, '');
+                        if (name) {
+                            control.dataset.name = name;
+                            for (let target of [label, panel.querySelector(`#popover_input_${id} b`)]) {
+                                if (target) {
+                                    target.dataset.pretranslated = name;
+                                    target.textContent = translate(name);
+                                }
+                            }
+                        }
                         box.dataset.visible_controlled = 'true';
                         box.style.display = '';
                         section.append(box);
@@ -187,8 +207,14 @@ class PromptPredict {
             this.editPanel.innerHTML = `
                 <label for="pp_edit_instruction">Edit instructions (Alt+Enter to submit)</label>
                 <textarea id="pp_edit_instruction" class="auto-text auto-text-block" rows="3" maxlength="8192"
-                    placeholder="Instructions for modifying the text of the current prompt."
+                    placeholder="Describe a new prompt if the positive prompt is empty, or request changes to it."
                     aria-describedby="pp_edit_status"></textarea>
+                <input type="file" id="pp_reference_file" accept="image/jpeg,image/png,image/webp" hidden>
+                <button type="button" id="pp_reference_drop" class="basic-button">
+                    <img alt="Reference preview" hidden>
+                    <span>Drop a reference image or click to browse (vision model required)</span>
+                </button>
+                <button type="button" class="basic-button" id="pp_reference_remove" hidden>Remove reference</button>
                 <label><input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits</label>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
@@ -205,6 +231,7 @@ class PromptPredict {
             this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
             this.editResult = this.editPanel.querySelector('#pp_edit_result');
+            this.bindReferenceImage();
             this.editInstruction.addEventListener('input', () => {
                 this.discardPromptEdit('Prompt edit discarded because edit instructions changed.');
                 this.updateEditControls();
@@ -228,6 +255,77 @@ class PromptPredict {
         this.updateEditControls();
     }
 
+    bindReferenceImage() {
+        let file = this.editPanel.querySelector('#pp_reference_file');
+        let drop = this.editPanel.querySelector('#pp_reference_drop');
+        let remove = this.editPanel.querySelector('#pp_reference_remove');
+        let preview = drop.querySelector('img');
+        let label = drop.querySelector('span');
+        let placeholder = label.textContent;
+        let reset = () => {
+            this.discardPromptEdit('Prompt edit discarded because the reference image changed.');
+            this.referenceReader?.abort();
+            this.referenceReader = null;
+            this.referenceImage = null;
+            preview.removeAttribute('src');
+            preview.hidden = remove.hidden = true;
+            label.textContent = placeholder;
+            file.value = '';
+            this.updateEditControls();
+        };
+        let load = files => {
+            let image = files[0];
+            if (files.length != 1 || !['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) {
+                file.value = '';
+                this.reportEditError('Choose one JPEG, PNG or WebP reference image.');
+                return;
+            }
+            reset();
+            let reader = this.referenceReader = new FileReader();
+            label.textContent = 'Loading reference...';
+            remove.hidden = false;
+            this.updateEditControls();
+            let fail = () => {
+                if (reader == this.referenceReader) {
+                    reset();
+                    this.reportEditError('Could not read the reference image.');
+                }
+            };
+            reader.onerror = fail;
+            reader.onload = () => {
+                preview.src = reader.result;
+                preview.decode().then(() => {
+                    if (reader != this.referenceReader) {
+                        return;
+                    }
+                    this.referenceReader = null;
+                    this.referenceImage = reader.result;
+                    preview.hidden = false;
+                    label.textContent = image.name;
+                    this.updateEditControls();
+                }, fail);
+            };
+            reader.readAsDataURL(image);
+        };
+        remove.addEventListener('click', reset);
+        drop.addEventListener('click', () => file.click());
+        file.addEventListener('change', () => {
+            if (file.files.length) {
+                load(file.files);
+            }
+        });
+        drop.addEventListener('dragover', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'copy';
+        });
+        drop.addEventListener('drop', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            load(e.dataTransfer.files);
+        });
+    }
+
     applyPromptEdit() {
         if (!this.promptEditIsCurrent() || !this.promptEdit.completion) {
             this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
@@ -240,13 +338,20 @@ class PromptPredict {
         triggerChangeFor(this.box);
     }
 
+    get describingImage() {
+        return this.editSystemPrompt.value == 'Image-to-Text';
+    }
+
     updateEditControls() {
         if (!this.editPanel) {
             return;
         }
-        this.editInstruction.disabled = !this.enabled;
         this.editAutoApply.disabled = !!this.promptEdit;
-        this.editSubmit.disabled = !this.enabled || num_waiting_gens > 0 || !!this.promptEdit || !this.editInstruction.value.trim();
+        let ready = this.describingImage ? this.referenceImage || this.useImages?.checked : this.editInstruction.value.trim();
+        this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.referenceReader || !ready;
+        this.editInstruction.placeholder = this.describingImage
+            ? 'Add a reference image. Optional: specify details to focus on.'
+            : 'Describe a new prompt if the positive prompt is empty, or request changes to it.';
         this.editApply.hidden = !this.promptEdit?.completion;
         this.editDiscard.hidden = !this.promptEdit;
         this.editResult.hidden = !this.promptEdit?.completion;
@@ -262,7 +367,7 @@ class PromptPredict {
     }
 
     promptEditIsCurrent() {
-        return this.promptEdit && this.enabled && num_waiting_gens == 0
+        return this.promptEdit && this.editPanel.isConnected && num_waiting_gens == 0
             && this.promptEdit.original == this.box.value && this.promptEdit.instruction == this.editInstruction.value.trim();
     }
 
@@ -273,17 +378,17 @@ class PromptPredict {
     }
 
     submitPromptEdit() {
-        if (!this.enabled || num_waiting_gens > 0 || this.promptEdit) {
+        if (!this.editPanel.isConnected || num_waiting_gens > 0 || this.promptEdit) {
             return;
         }
         let instruction = this.editInstruction.value.trim();
-        if (!instruction || instruction.length > 8192 || !this.box.value.trim() || this.box.value.length > 8192) {
-            this.reportEditError('Enter a prompt and edit instructions, each from 1 to 8192 characters.');
+        if ((!instruction && !this.describingImage) || instruction.length > 8192 || this.box.value.length > 8192) {
+            this.reportEditError('Enter instructions. The prompt and instructions can each contain up to 8192 characters.');
             return;
         }
         this.clear();
         this.promptEdit = { original: this.box.value, instruction, pending: true };
-        this.editStatus.textContent = this.busy ? 'Waiting for the current suggestion...' : 'Editing prompt...';
+        this.editStatus.textContent = 'Waiting for the current suggestion...';
         this.updateEditControls();
         this.request();
     }
@@ -298,10 +403,20 @@ class PromptPredict {
         if (!input) {
             return;
         }
+        if (this.referenceImage) {
+            input.ppuseimages = true;
+            input.promptimages = [this.referenceImage, ...(input.promptimages || [])];
+        }
+        if (this.describingImage && !input.promptimages?.length && !input.initimage && !input.videoendimage) {
+            this.reportEditError('Image-to-Text requires a reference image.');
+            return;
+        }
         edit.pending = false;
         this.busy = true;
-        this.editStatus.textContent = 'Editing prompt...';
-        genericRequest('PromptPredictComplete', { ...input, context: edit.original, editInstruction: edit.instruction }, data => {
+        this.editStatus.textContent = this.describingImage ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
+        let context = this.describingImage ? '' : edit.original;
+        let editInstruction = edit.instruction || 'Describe the reference image in detail.';
+        genericRequest('PromptPredictComplete', { ...input, context, editInstruction }, data => {
             this.busy = false;
             this.syncGeneration();
             if (this.promptEdit == edit && this.promptEditIsCurrent()) {
@@ -349,9 +464,8 @@ class PromptPredict {
         });
     }
 
-    /** Keep the group as the single source of truth, including Swarm's saved toggle. */
     get enabled() {
-        return this.group?.isConnected && this.group.checked && !this.group.disabled;
+        return this.suggestions.isConnected && this.suggestions.checked;
     }
 
     /** Invalidates pending timers, replies and the current preview, not another Swarm job. */
@@ -366,10 +480,8 @@ class PromptPredict {
     }
 
     syncGeneration() {
-        if (num_waiting_gens > 0 || !this.enabled) {
-            this.discardPromptEdit(num_waiting_gens > 0
-                ? 'Prompt editing paused during image generation. Submit again when it finishes.'
-                : 'Prompt edit discarded because Prompt Predict was disabled.');
+        if (num_waiting_gens > 0) {
+            this.discardPromptEdit('Prompt editing paused during image generation. Submit again when it finishes.');
         }
         this.updateEditControls();
         if (!this.enabled || document.activeElement != this.box) {
@@ -414,7 +526,7 @@ class PromptPredict {
             return;
         }
         if (this.original.length > 8192) {
-            this.showPreview('Prompt Predict paused: prompt exceeds 8192 characters.', true);
+            this.showPreview('Suggestions paused: prompt exceeds 8192 characters.', true);
             return;
         }
         let selected = this.original.slice(this.start, this.end);
@@ -493,7 +605,7 @@ class PromptPredict {
             input.ppmodel = 'default';
             input.model = document.getElementById('input_model')?.value;
             if (!input.model) {
-                onError('Select a diffusion model or choose a separate Prompt Predict encoder.');
+                onError('Select a diffusion model or choose a separate Prompt Edit encoder.');
                 return null;
             }
             for (let param of this.encoderOverrides) {
@@ -639,7 +751,7 @@ class PromptPredict {
         }
         console.warn(`Prompt predictions turned off: ${error}`);
         this.clear();
-        this.group.click();
+        this.suggestions.click();
     }
 
     /** Applies only a visible suggestion for exactly the text and caret it was generated for. */
@@ -656,4 +768,4 @@ class PromptPredict {
     }
 }
 
-sessionReadyCallbacks.push(() => new PromptPredict());
+sessionReadyCallbacks.push(() => new PromptEditor());

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
     <PropertyGroup>
-        <AssemblyName>PromptPredictExtension</AssemblyName>
+        <AssemblyName>PromptEditExtension</AssemblyName>
     </PropertyGroup>
     <Import Project="../../SwarmUI.extension.props" />
 </Project>
