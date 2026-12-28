@@ -1,5 +1,11 @@
 /** Previews prompt edits without modifying the generation input until acceptance. */
 class PromptPredict {
+    static presets = {
+        Short: { ppmaxtokens: 12, pptemperature: 0.35, pptopp: 0.85 },
+        Medium: { ppmaxtokens: 24, pptemperature: 0.45, pptopp: 0.90 },
+        Long: { ppmaxtokens: 64, pptemperature: 0.60, pptopp: 0.95 }
+    };
+
     constructor() {
         this.box = getRequiredElementById('alt_prompt_textbox');
         this.revision = 0;
@@ -26,6 +32,9 @@ class PromptPredict {
         this.ghost = createDiv(null, 'prompt-predict-ghost');
         this.ghost.setAttribute('aria-hidden', 'true');
         this.box.parentElement.append(this.ghost);
+        this.box.addEventListener('focus', () => this.syncGeneration());
+        this.statusObserver = new MutationObserver(() => this.syncGeneration());
+        this.statusObserver.observe(getRequiredElementById('num_jobs_span'), { childList: true });
         this.box.addEventListener('scroll', () => this.render());
         new ResizeObserver(() => this.render()).observe(this.box);
         this.groupObserver = new MutationObserver(() => {
@@ -33,10 +42,13 @@ class PromptPredict {
                 this.clear();
             }
         });
-        this.onImageToggle = () => this.clear();
+        this.onSettingChange = () => {
+            this.clear();
+            this.syncGeneration();
+        };
         this.imageObserver = new MutationObserver(() => {
             if (this.useImages?.checked) {
-                this.clear();
+                this.onSettingChange();
             }
         });
         postParamBuildSteps.push(() => this.bindSettings());
@@ -73,37 +85,112 @@ class PromptPredict {
         this.clear();
         this.groupObserver.disconnect();
         this.imageObserver.disconnect();
+        this.group?.removeEventListener('change', this.onSettingChange);
         this.group = document.getElementById('input_group_content_promptpredict_toggle');
         if (!this.group) {
             return;
         }
         this.settings = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptpredict');
+        this.group.addEventListener('change', this.onSettingChange);
+        this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
+        for (let id of ['model', 'ppmodel', ...this.encoderOverrides.map(p => p.id)]) {
+            document.getElementById(`input_${id}`)?.addEventListener('change', this.onSettingChange);
+            document.getElementById(`input_${id}_toggle`)?.addEventListener('change', this.onSettingChange);
+        }
         this.useImages = document.getElementById('input_ppuseimages');
-        this.useImages?.addEventListener('change', this.onImageToggle);
+        this.useImages?.addEventListener('change', this.onSettingChange);
         for (let id of ['alt_prompt_image_area', 'input_initimage', 'input_videoendimage']) {
             let element = document.getElementById(id);
             if (element) {
                 this.imageObserver.observe(element, { childList: true, subtree: true, attributeFilter: ['data-filedata'] });
             }
         }
-        this.groupObserver.observe(getRequiredElementById('input_group_content_promptpredict'), {
+        let panel = getRequiredElementById('input_group_content_promptpredict');
+        this.bindPresets(panel);
+        this.groupObserver.observe(panel, {
             attributes: true, attributeFilter: ['class']
         });
+        this.syncGeneration();
+    }
+
+    bindPresets(panel) {
+        if (panel.querySelector('.prompt-predict-presets')) {
+            return;
+        }
+        let row = createDiv(null, 'prompt-predict-presets');
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-label', 'Prediction length');
+        let ids = Object.keys(PromptPredict.presets.Medium);
+        let update = () => {
+            let active = this.matchPreset(Object.fromEntries(ids.map(id => [id, getRequiredElementById(`input_${id}`).value])));
+            for (let button of row.children) {
+                button.setAttribute('aria-pressed', button.textContent == active);
+            }
+        };
+        for (let id of ids) {
+            let element = getRequiredElementById(`input_${id}`);
+            element.addEventListener('input', update);
+            element.addEventListener('change', update);
+        }
+        for (let [name, values] of Object.entries(PromptPredict.presets)) {
+            let button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'basic-button';
+            button.textContent = name;
+            button.title = `${values.ppmaxtokens} max tokens, temperature ${values.pptemperature}, top P ${values.pptopp}`;
+            button.addEventListener('click', () => {
+                this.onSettingChange();
+                for (let [id, value] of Object.entries(values)) {
+                    let element = getRequiredElementById(`input_${id}`);
+                    element.value = value;
+                    triggerChangeFor(element);
+                }
+            });
+            row.append(button);
+        }
+        panel.prepend(row);
+        update();
+    }
+
+    matchPreset(input) {
+        return Object.keys(PromptPredict.presets).find(name =>
+            Object.entries(PromptPredict.presets[name]).every(([id, value]) => Number(input[id]) == value));
     }
 
     /** Keep the group as the single source of truth, including Swarm's saved toggle. */
     get enabled() {
-        return this.group?.checked ?? false;
+        return this.group?.isConnected && this.group.checked && !this.group.disabled;
     }
 
     /** Invalidates pending timers, replies and the current preview, not another Swarm job. */
     clear() {
         clearTimeout(this.timer);
+        this.paused = false;
         this.revision++;
         this.pending = false;
         this.suffix = '';
         this.preview.hidden = true;
         this.ghost.hidden = true;
+    }
+
+    syncGeneration() {
+        if (!this.enabled || document.activeElement != this.box) {
+            return;
+        }
+        if (num_waiting_gens > 0) {
+            if (!this.paused) {
+                this.pauseForGeneration();
+            }
+        }
+        else if (this.paused) {
+            this.schedule();
+        }
+    }
+
+    pauseForGeneration() {
+        this.clear();
+        this.paused = true;
+        this.showPreview('Prompt predictions paused during image generation.', true);
     }
 
     matchesEdit() {
@@ -122,6 +209,10 @@ class PromptPredict {
         this.start = this.box.selectionStart;
         this.end = this.box.selectionEnd;
         if (!this.enabled || this.composing || document.activeElement != this.box) {
+            return;
+        }
+        if (num_waiting_gens > 0) {
+            this.pauseForGeneration();
             return;
         }
         if (this.original.length > 8192) {
@@ -171,8 +262,33 @@ class PromptPredict {
         }
     }
 
+    /** Cut off a continuation that runs into text already present after the caret. */
+    trimUpcomingText(text, following) {
+        let words = /[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu;
+        let matches = [...text.matchAll(words)];
+        let output = matches.map(match => match[0].toLowerCase());
+        let upcoming = (following.match(words) || []).map(word => word.toLowerCase());
+        for (let i = 0; i < output.length; i++) {
+            for (let j = upcoming.indexOf(output[i]); j >= 0; j = upcoming.indexOf(output[i], j + 1)) {
+                let count = 1;
+                while (count < 4 && output[i + count] && output[i + count] == upcoming[j + count]) {
+                    count++;
+                }
+                // A token limit can cut off the last copied word. Don't treat a shared opening like "in a" alone as a repeat.
+                let end = i + count;
+                let truncated = count >= 2 && end == output.length - 1 && upcoming[j + count]?.startsWith(output[end]);
+                let atBoundary = end == output.length || truncated;
+                if (count >= 4 || (atBoundary && (j == 0 || count >= 3))) {
+                    return i == 0 ? '' : text.slice(0, matches[i].index).replace(/[\s,;:]+$/, '');
+                }
+            }
+        }
+        return text;
+    }
+
     /** Send only prediction controls, the plain prompt and explicitly enabled image context. */
     request() {
+        this.syncGeneration();
         if (this.busy || !this.pending || !this.eligible()) {
             return;
         }
@@ -189,9 +305,22 @@ class PromptPredict {
         for (let param of this.settings) {
             input[param.id] = getInputVal(getRequiredElementById(`input_${param.id}`), true);
         }
-        if (!input.ppmodel || input.ppmodel == '(None)') {
-            this.fail('Select a text-generating model in Prompt Predict.');
-            return;
+        input.predictionLength = this.matchPreset(input);
+        if (!input.ppmodel || input.ppmodel == '(None)' || input.ppmodel == 'default') {
+            input.ppmodel = 'default';
+            input.model = document.getElementById('input_model')?.value;
+            if (!input.model) {
+                this.fail('Select a diffusion model or choose a separate Prompt Predict encoder.');
+                return;
+            }
+            for (let param of this.encoderOverrides) {
+                if (isParamEnabled(param)) {
+                    let value = getInputVal(getRequiredElementById(`input_${param.id}`), true);
+                    if (value) {
+                        input[param.id] = value;
+                    }
+                }
+            }
         }
         input.context = context;
         input.selected = selected;
@@ -203,14 +332,25 @@ class PromptPredict {
         this.busy = true;
         genericRequest('PromptPredictComplete', input, data => {
             this.busy = false;
+            this.syncGeneration();
             if (revision == this.revision && this.eligible()) {
+                if (data.generation_active) {
+                    this.pauseForGeneration();
+                    // The server may have received the image job before the browser's next status update.
+                    reviseStatusBar();
+                    this.timer = setTimeout(() => this.syncGeneration(), 1000);
+                    return;
+                }
                 let text = data.interrupted ? '' : data.completion.trim().split(/\r?\n/)[0];
                 let prefix = context.trim();
                 let ending = following.trim();
                 if (prefix && text.startsWith(prefix) && /^[\s,.;:!?]/.test(text.slice(prefix.length))) {
                     text = text.slice(prefix.length).trim();
                 }
-                if (ending && text.endsWith(ending) && /[\s,.;:!?]$/.test(text.slice(0, -ending.length))) {
+                if (ending && !selected) {
+                    text = this.trimUpcomingText(text, ending);
+                }
+                else if (ending && text.endsWith(ending) && /[\s,.;:!?]$/.test(text.slice(0, -ending.length))) {
                     text = text.slice(0, -ending.length).trim();
                 }
                 if (text && text != prefix && text != ending && text != selected.trim() && !/[<>]/.test(text)) {
@@ -231,6 +371,7 @@ class PromptPredict {
             this.request();
         }, 0, error => {
             this.busy = false;
+            this.syncGeneration();
             if (revision == this.revision && this.enabled) {
                 this.fail(error);
             }
@@ -281,14 +422,17 @@ class PromptPredict {
 
     /** Stops automatic requests after an error until explicitly re-enabled. */
     fail(error) {
-        if (this.enabled) {
-            this.group.click();
+        if (!this.enabled) {
+            return;
         }
-        showError(`Prompt predictions turned off: ${error}`);
+        console.warn(`Prompt predictions turned off: ${error}`);
+        this.clear();
+        this.group.click();
     }
 
     /** Applies only a visible suggestion for exactly the text and caret it was generated for. */
     accept() {
+        this.syncGeneration();
         if (!this.suffix || (this.preview.hidden && this.ghost.hidden) || !this.eligible()) {
             return false;
         }

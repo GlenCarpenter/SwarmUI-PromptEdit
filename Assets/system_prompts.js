@@ -24,9 +24,19 @@ class PromptPredictSystemPrompts {
                 }
                 this.load(data.prompts, dropdown.value);
                 $(this.modal).modal('show');
-            });
+            }, 0, error => this.reportError(error));
         });
         dropdown.after(edit);
+    }
+
+    reportError(error) {
+        let group = document.getElementById('input_group_content_promptpredict_toggle');
+        if (group?.checked && !group.disabled) {
+            showError(error);
+        }
+        else {
+            console.warn(`Prompt Predict system prompts: ${error}`);
+        }
     }
 
     build() {
@@ -141,7 +151,7 @@ class PromptPredictSystemPrompts {
             });
         }, 0, error => {
             finish();
-            showError(error);
+            this.reportError(error);
         });
     }
 }

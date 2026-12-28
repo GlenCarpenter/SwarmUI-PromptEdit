@@ -14,7 +14,17 @@ namespace PromptPredict;
 [API.APIClass("Standalone ComfyUI prompt completions.")]
 public class PromptPredictExtension : Extension
 {
-    private const string DefaultPrompt = "Continue the unfinished image prompt with one short descriptive phrase in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
+    private const string UseModelEncoder = "default";
+    private static string DefaultPrompt(string length = null)
+    {
+        string target = length switch
+        {
+            "Short" => "just a few descriptive words",
+            "Long" => "several connected descriptive phrases with specific visual details on one line",
+            _ => "one short descriptive phrase"
+        };
+        return $"Continue the unfinished image prompt with {target} in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
+    }
     private static readonly PermInfo EditPrompts = Permissions.Register(new("prompt_predict_edit_system_prompts",
         "[Prompt Predict] Edit System Prompts", "Manage your own Prompt Predict system prompts.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly object PromptWriteLock = new();
@@ -25,7 +35,7 @@ public class PromptPredictExtension : Extension
     /// <summary>Loader types advertised by connected ComfyUI backends.</summary>
     private readonly ConcurrentDictionary<string, bool> encoderTypes = new();
 
-    /// <summary>Text model and instructions, independent of the image model.</summary>
+    /// <summary>Encoder selection and prediction instructions.</summary>
     private T2IRegisteredParam<string> model, encoderType, systemPrompt;
 
     /// <summary>Sampling limits. Output is measured in tokens.</summary>
@@ -67,7 +77,8 @@ public class PromptPredictExtension : Extension
             settings.Add(param.Type);
             return param;
         }
-        model = Register<string>(new("[PP] Model", "", "(None)", GetValues: session => ["(None)", .. ModelsFor(session)]));
+        model = Register<string>(new("[PP] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
+            UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session)]));
         encoderType = Register<string>(new("[PP] Encoder Type", "", "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
         useImages = Register<bool>(new("[PP] Use Images",
             "Send attached prompt images, Init Image and Video End Image to the configured backend for each suggestion and rewrite. Requires a vision-capable model.", "false"));
@@ -90,10 +101,10 @@ public class PromptPredictExtension : Extension
         return string.IsNullOrWhiteSpace(stored) ? new JObject() : JObject.Parse(stored);
     }
 
-    private static JObject PromptsFor(User user)
+    private static JObject PromptsFor(User user, string length = null)
     {
         JObject prompts = ReadPrompts(user);
-        prompts["Default"] ??= DefaultPrompt;
+        prompts["Default"] ??= DefaultPrompt(length);
         return prompts;
     }
 
@@ -209,16 +220,20 @@ public class PromptPredictExtension : Extension
         return images.Count;
     }
 
-    [API.APIDescription("Suggests an insertion or rewrite without generating an image.", "\"completion\": \"in soft morning light\" or \"interrupted\": true")]
+    [API.APIDescription("Suggests an insertion or rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
     public async Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before the edit. The combined prompt limit is 8192 characters.")] string context,
-        [API.APIParameter("Prompt Predict parameters by ID. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
+        [API.APIParameter("Prompt Predict parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after the edit.")] string after = "")
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
             return new() { ["error"] = "Prompt Predict requires permission to select models." };
+        }
+        if (session.WaitingGenerations > 0)
+        {
+            return new() { ["generation_active"] = true };
         }
         if (WorkflowGenerator.RestrictCustomNodes)
         {
@@ -234,8 +249,29 @@ public class PromptPredictExtension : Extension
                     T2IParamTypes.ApplyParameter(type.ID, value.ToString(), input);
                 }
             }
-            string name = input.Get(model);
-            if (!ModelsFor(session).Contains(name))
+            string name = input.Get(model, UseModelEncoder);
+            T2IModel diffusionModel = null;
+            if (name == UseModelEncoder)
+            {
+                if (string.IsNullOrWhiteSpace(raw["model"]?.ToString()))
+                {
+                    return new() { ["error"] = "Select a diffusion model or choose a separate Prompt Predict encoder." };
+                }
+                T2IParamTypes.ApplyParameter(T2IParamTypes.Model.Type.ID, raw["model"].ToString(), input);
+                diffusionModel = input.Get(T2IParamTypes.Model, null);
+                if (diffusionModel is null)
+                {
+                    return new() { ["error"] = "The selected diffusion model is unavailable." };
+                }
+                foreach (T2IParamType type in T2IParamTypes.Types.Values)
+                {
+                    if (type.Type == T2IParamDataType.MODEL && type.Subtype == "Clip" && raw.TryGetValue(type.ID, out JToken value))
+                    {
+                        T2IParamTypes.ApplyParameter(type.ID, value.ToString(), input);
+                    }
+                }
+            }
+            else if (!ModelsFor(session).Contains(name))
             {
                 return new() { ["error"] = "Select a text-generating model in Prompt Predict." };
             }
@@ -246,7 +282,7 @@ public class PromptPredictExtension : Extension
             }
             string choice = input.Get(systemPrompt, "Default");
             // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
-            string instructions = choice == "None" ? null : PromptsFor(session.User)[choice]?.ToString();
+            string instructions = choice == "None" ? null : PromptsFor(session.User, raw["predictionLength"]?.ToString())[choice]?.ToString();
             if (choice != "None" && instructions is null)
             {
                 return new() { ["error"] = "Select an existing Prompt Predict system prompt." };
@@ -257,7 +293,9 @@ public class PromptPredictExtension : Extension
                 guidance += "\nFor this edit, instead of appending, use the JSON fields before and after as fixed surrounding text. "
                     + (selected.Length > 0
                         ? "Rewrite only selected, improving its wording while preserving its meaning. Return only the replacement."
-                        : "Fill the gap between before and after. Return only the missing words.")
+                        : "Insert only NEW details between before and after. The editor will append after automatically. "
+                            + "Stop before the first word of after. Do not copy or paraphrase details already in after. "
+                            + "Example: before=\"a lighthouse \", after=\"on a rocky coast, sunset\". Output only: with a red roof")
                     + " Match the full prompt's style. Do not repeat surrounding text or output JSON.";
                 context = new JObject { ["before"] = context, ["selected"] = selected, ["after"] = after }.ToString(Newtonsoft.Json.Formatting.None);
             }
@@ -292,27 +330,46 @@ public class PromptPredictExtension : Extension
                     && (comfy.NodeTypes.Contains("TextGenerateV2") || comfy.NodeTypes.Contains("TextGenerate"))
                     && (imageCount == 0 || (comfy.NodeTypes.Contains("SwarmLoadImageB64")
                         && (imageCount == 1 || comfy.NodeTypes.Contains("TextGenerateV2") || comfy.NodeTypes.Contains("ImageBatch"))))
-                    && ComfyUIBackendExtension.TryGetRequiredInputs(comfy.RawObjectInfo, loader, "type", out JToken types)
-                    && types.Values<string>().Contains(typeName) && EncoderFile(comfy) is not null;
+                    && (diffusionModel is not null || (ComfyUIBackendExtension.TryGetRequiredInputs(comfy.RawObjectInfo, loader, "type", out JToken types)
+                        && types.Values<string>().Contains(typeName) && EncoderFile(comfy) is not null));
             }
-            using Session.GenClaim claim = session.Claim(gens: 1);
-            claim.Extend(backendWaits: 1);
+            // Swarm counts images in WaitingGenerations through completion. Don't count our own text job as an image.
+            using Session.GenClaim claim = session.Claim(backendWaits: 1);
             using T2IBackendAccess access = await Program.Backends.GetNextT2IBackend(TimeSpan.FromSeconds(10), null, input,
                 filter: Compatible, session: session, cancel: claim.InterruptToken);
             claim.Complete(backendWaits: 1);
+            if (session.WaitingGenerations > 0)
+            {
+                return new() { ["generation_active"] = true };
+            }
             if (claim.ShouldCancel || access is null)
             {
                 return new() { ["interrupted"] = true };
             }
             ComfyUIAPIAbstractBackend backend = (ComfyUIAPIAbstractBackend)access.Backend;
-            WorkflowGenerator graph = new() { UserInput = input, Workflow = [], Features = [.. backend.SupportedFeatures] };
-            string clip = graph.CreateNode(loader, new JObject()
+            WorkflowGenerator graph = new() { UserInput = input, Workflow = [], ModelFolderFormat = backend.ModelFolderFormat, Features = [.. backend.SupportedFeatures] };
+            JArray clip;
+            if (diffusionModel is not null)
             {
-                ["clip_name"] = EncoderFile(backend), ["type"] = typeName
-            });
+                // Use Swarm's actual encoder output, including checkpoint and multi-encoder loaders.
+                graph.FinalLoadedModel = diffusionModel;
+                graph.FinalLoadedModelList = [diffusionModel];
+                (graph.FinalLoadedModel, graph.CurrentModel, graph.CurrentTextEnc, graph.CurrentVae) =
+                    graph.CreateModelLoader(diffusionModel, "Base", "4", sectionId: T2IParamInput.SectionID_BaseOnly);
+                clip = graph.CurrentTextEnc?.Path;
+                if (clip is null)
+                {
+                    return new() { ["error"] = "This diffusion model has no text encoder. Choose a separate Prompt Predict encoder." };
+                }
+            }
+            else
+            {
+                string node = graph.CreateNode(loader, new JObject { ["clip_name"] = EncoderFile(backend), ["type"] = typeName });
+                clip = new JArray(node, 0);
+            }
             JObject sampling = new()
             {
-                ["clip"] = new JArray(clip, 0), ["prompt"] = context,
+                ["clip"] = clip, ["prompt"] = context,
                 ["use_default_template"] = true, ["thinking"] = input.Get(thinking), ["max_length"] = input.Get(maxTokens),
                 ["sampling_mode"] = "on", ["sampling_mode.temperature"] = input.Get(temperature),
                 ["sampling_mode.top_k"] = input.Get(topK), ["sampling_mode.top_p"] = input.Get(topP),
@@ -349,6 +406,10 @@ public class PromptPredictExtension : Extension
             string generated = graph.CreateNode(v2 ? "TextGenerateV2" : "TextGenerate", sampling);
             // Swarm's text output is scoped to this request; it never enters an image's parameter input.
             graph.CreateNode("SwarmAddSaveMetadataWS", new JObject() { ["key"] = "promptpredict", ["value"] = new JArray(generated, 0) });
+            if (session.WaitingGenerations > 0)
+            {
+                return new() { ["generation_active"] = true };
+            }
             claim.Extend(liveGens: 1);
             await backend.AwaitJobLive(graph.Workflow.ToString(), "0", _ => { }, input, claim.InterruptToken);
             if (claim.ShouldCancel)
@@ -363,11 +424,13 @@ public class PromptPredictExtension : Extension
         }
         catch (TimeoutException)
         {
-            return new() { ["error"] = "No compatible ComfyUI backend became available. Check the model, encoder type and text generation nodes." };
+            return session.WaitingGenerations > 0
+                ? new() { ["generation_active"] = true }
+                : new() { ["error"] = "No compatible ComfyUI backend became available. Check the model, encoder type and text generation nodes." };
         }
         catch (SwarmReadableErrorException ex)
         {
-            return new() { ["error"] = ex.Message };
+            return session.WaitingGenerations > 0 ? new() { ["generation_active"] = true } : new() { ["error"] = ex.Message };
         }
     }
 }

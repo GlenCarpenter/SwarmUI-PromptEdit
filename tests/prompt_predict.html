@@ -3,13 +3,20 @@
 <title>Prompt Predict browser checks</title>
 <link rel="stylesheet" href="../Assets/prompt_predict.css">
 <pre id="results">Running...</pre>
+<span id="num_jobs_span"></span>
 <div id="alt_prompt_region" style="position:relative; margin-top:5em">
     <textarea id="alt_prompt_textbox" cols="60"></textarea>
 </div>
 <input id="input_group_content_promptpredict_toggle" type="checkbox" checked>
 <div id="input_group_content_promptpredict"></div>
+<input id="input_ppmaxtokens" type="number" value="24">
+<input id="input_pptemperature" type="number" step="0.01" value="0.45">
+<input id="input_pptopp" type="number" step="0.01" value="0.90">
 <input id="input_pptypingdelayms" value="10">
-<input id="input_ppmodel" value="test">
+<select id="input_ppmodel"><option value="default">Same as the diffusion model</option><option value="test">test</option></select>
+<input id="input_model" value="base.safetensors">
+<input id="input_qwenmodel" value="custom-qwen.safetensors">
+<input id="input_gemmamodel" value="inactive.safetensors" disabled>
 <select id="input_ppsystemprompt"><option>None</option><option selected>Default</option></select>
 <input id="input_ppuseimages" type="checkbox">
 <div id="alt_prompt_image_area">
@@ -22,8 +29,15 @@
 <input id="input_textencodedimage" value="small">
 <script>
 const sessionReadyCallbacks = [], postParamBuildSteps = [], requests = [];
-const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt'].map(id => ({ id, group: { id: 'promptpredict' } }));
+let num_waiting_gens = 0;
+const reviseStatusBar = () => imageJobs(1);
+function imageJobs(count) {
+    num_waiting_gens = count;
+    document.getElementById('num_jobs_span').textContent = count ? `${count} jobs` : '';
+}
+const gen_param_types = ['ppmodel', 'ppuseimages', 'ppsystemprompt', 'ppmaxtokens', 'pptemperature', 'pptopp'].map(id => ({ id, group: { id: 'promptpredict' } }));
 gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
+gen_param_types.push({ id: 'qwenmodel', type: 'model', subtype: 'Clip' }, { id: 'gemmamodel', type: 'model', subtype: 'Clip' });
 const isParamEnabled = param => !document.getElementById(`input_${param.id}`).disabled;
 const getMediaType = value => value.endsWith('.mp4') ? 'video' : 'image';
 const promptTabComplete = { popover: null };
@@ -32,7 +46,7 @@ const getInputVal = element => element.type === 'checkbox' ? element.checked : e
 const createDiv = (_, className) => Object.assign(document.createElement('div'), { className });
 const createSpan = (_, className) => Object.assign(document.createElement('span'), { className });
 const triggerChangeFor = box => box.dispatchEvent(new Event('input'));
-const genericRequest = (api, input, reply) => requests.push({ api, input, reply });
+const genericRequest = (api, input, reply, depth, fail) => requests.push({ api, input, reply, fail });
 const permissions = { hasPermission: name => name === 'prompt_predict_edit_system_prompts' };
 const $ = element => ({ modal(action) {
     if (action === 'show' || element.dispatchEvent(new Event('hide.bs.modal', { cancelable: true }))) {
@@ -70,6 +84,19 @@ async function run() {
     const button = document.querySelector('.prompt-predict-preview');
     postParamBuildSteps.forEach(step => step());
     postParamBuildSteps.forEach(step => step());
+    const presets = document.querySelectorAll('.prompt-predict-presets button');
+    const activePreset = () => document.querySelector('.prompt-predict-presets [aria-pressed="true"]')?.textContent;
+    check(presets.length === 3 && activePreset() === 'Medium', 'one preset row initialized from existing controls');
+    presets[0].click();
+    check(activePreset() === 'Short' && document.getElementById('input_ppmaxtokens').value === '12'
+        && document.getElementById('input_pptemperature').value === '0.35' && document.getElementById('input_pptopp').value === '0.85', 'short sampling controls');
+    const temperature = document.getElementById('input_pptemperature');
+    temperature.value = '0.52';
+    triggerChangeFor(temperature);
+    check(!activePreset(), 'manual customization clears preset highlight');
+    presets[1].click();
+    check(activePreset() === 'Medium' && temperature.value === '0.45', 'restore medium');
+    presets[2].click();
     check(document.querySelectorAll('#pp_prompt_edit').length === 1, 'one editor after rebuild');
     document.getElementById('pp_prompt_edit').click();
     const list = requests.shift();
@@ -92,9 +119,29 @@ async function run() {
     modal.querySelector('#pp_prompt_close').click();
     check(modal.hidden, 'close saved editor');
     box.focus();
+    const upcoming = 'standing beside a lake, golden hour, cinematic lighting';
+    for (let [completion, expected] of [
+        ['wearing silk, Standing  beside a lake.', 'wearing silk'],
+        ['wearing silk standing beside a la', 'wearing silk'],
+        ['wearing silk, golden hour, cinematic lighting', 'wearing silk'],
+        ['standing beside a lake', ''],
+        ['standing on tiptoe', 'standing on tiptoe'],
+        ['understanding', 'understanding']
+    ]) {
+        edit('a figure ' + upcoming, 9);
+        await wait();
+        requests.shift().reply({ completion });
+        check(expected ? button.textContent === `Tab to insert: ${expected} ` : button.hidden, `filter upcoming text: ${completion}`);
+        key('Tab');
+        check(box.value === 'a figure ' + (expected ? expected + ' ' : '') + upcoming, 'keep original upcoming text intact');
+    }
     edit('a lighthouse on a coast', 13);
     await wait();
     const insertion = requests.shift();
+    check(insertion.input.predictionLength === 'Long' && insertion.input.ppmaxtokens === '64'
+        && insertion.input.pptemperature === '0.6' && insertion.input.pptopp === '0.95', 'long prediction parameters');
+    check(insertion.input.ppmodel === 'default' && insertion.input.model === 'base.safetensors'
+        && insertion.input.qwenmodel === 'custom-qwen.safetensors' && !('gemmamodel' in insertion.input), 'use base model with enabled encoder overrides');
     check(insertion.input.ppsystemprompt === 'Brief', 'use saved prompt by name');
     check(!('promptimages' in insertion.input || 'initimage' in insertion.input || 'videoendimage' in insertion.input), 'images opt-in only');
     check(insertion.input.context === 'a lighthouse ' && insertion.input.after === 'on a coast', 'both sides of caret');
@@ -164,6 +211,69 @@ async function run() {
     visionRewrite.reply({ completion: 'beach' });
     key('Tab');
     check(box.value === 'a beach', 'image-guided rewrite');
+    const group = document.getElementById('input_group_content_promptpredict_toggle');
+    edit('a scene', 7);
+    await wait();
+    const inFlight = requests.shift();
+    imageJobs(2);
+    await wait();
+    check(!button.hidden && button.disabled && button.textContent.includes('paused during image generation'), 'focused prompt shows pause bubble');
+    inFlight.fail('backend occupied');
+    check(group.checked, 'generation race keeps predictions enabled');
+    box.blur();
+    // Background browser tabs change activeElement without firing native focus events.
+    if (!document.hasFocus()) {
+        box.dispatchEvent(new FocusEvent('blur'));
+    }
+    check(button.hidden, 'pause notice hidden on blur');
+    box.focus();
+    if (!document.hasFocus()) {
+        box.dispatchEvent(new FocusEvent('focus'));
+    }
+    check(!button.hidden && button.disabled, 'pause notice returns on focus');
+    edit('a new scene', 2, 5);
+    imageJobs(1);
+    await wait();
+    check(!requests.length && button.disabled, 'no rewrite while queued or running');
+    edit('a new scene', 11);
+    await wait();
+    check(!requests.length, 'no prediction while generating');
+    imageJobs(0);
+    await wait();
+    check(requests.length === 1 && requests[0].input.context === 'a new scene', 'resume latest edit once after final job');
+    requests.shift().reply({ generation_active: true });
+    check(group.checked && !button.hidden && button.disabled, 'server-side pause keeps group on');
+    group.click();
+    await wait();
+    check(button.hidden && !requests.length, 'disabled group hides pause bubble');
+    imageJobs(0);
+    group.click();
+    const model = document.getElementById('input_ppmodel');
+    model.value = 'test';
+    model.dispatchEvent(new Event('change'));
+    edit('new prompt', 10);
+    await wait();
+    const explicit = requests.shift();
+    check(explicit.input.ppmodel === 'test' && !('model' in explicit.input || 'qwenmodel' in explicit.input), 'separate encoder stays independent');
+    const warn = console.warn;
+    const warnings = [];
+    console.warn = message => warnings.push(message);
+    try {
+        group.click();
+        edit('disabled', 8);
+        await wait();
+        check(!requests.length && button.hidden, 'disabled group sends no requests');
+        group.click();
+        explicit.fail('late failure');
+        check(group.checked && !warnings.length, 'late failure cannot disable a re-enabled group');
+        edit('enabled', 7);
+        await wait();
+        requests.shift().fail('active failure');
+        check(!group.checked && warnings.length === 1 && warnings[0].includes('active failure'), 'active failure auto-disables with console warning only');
+    }
+    finally {
+        console.warn = warn;
+    }
     box.blur();
     results.textContent = 'Passed';
 }
