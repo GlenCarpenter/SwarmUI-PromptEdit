@@ -158,6 +158,10 @@ class PromptEditor {
 
     layoutTab(panel) {
         if (!panel.querySelector('.pp-section')) {
+            let displayNames = {
+                ppsystemprompt: 'Suggestions System Prompt',
+                ppuseimages: 'Use Images For Suggestions'
+            };
             let sections = [
                 ['Edit prompt', ['ppeditsystemprompt']],
                 ['Parameters', ['ppmodel', 'ppencodertype', 'ppuseimages', 'ppthinking', 'pppreset',
@@ -181,7 +185,7 @@ class PromptEditor {
                     if (box) {
                         let label = box.querySelector('.auto-input-name .translate');
                         let registered = label?.dataset.pretranslated || control.dataset.name;
-                        let name = id == 'ppsystemprompt' ? 'Suggestions System Prompt' : registered?.replace(/^\[PP\] /, '');
+                        let name = displayNames[id] || registered?.replace(/^\[PP\] /, '');
                         if (name) {
                             control.dataset.name = name;
                             for (let target of [label, panel.querySelector(`#popover_input_${id} b`)]) {
@@ -216,6 +220,9 @@ class PromptEditor {
                     <span>Drop a reference image or click to browse (vision model required)</span>
                 </button>
                 <button type="button" class="basic-button" id="pp_reference_remove" hidden>Remove reference</button>
+                <label title="Also edit each nonempty Swarm section independently, with one extra model pass per section.">
+                    <input type="checkbox" id="pp_edit_sub_prompts" autocomplete="off"> Process Sub-Prompts
+                </label>
                 <label><input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits</label>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
@@ -223,6 +230,7 @@ class PromptEditor {
                 </div>
                 <span id="pp_edit_status" role="status" aria-live="polite"></span>`;
             this.editInstruction = this.editPanel.querySelector('#pp_edit_instruction');
+            this.editSubPrompts = this.editPanel.querySelector('#pp_edit_sub_prompts');
             this.editAutoApply = this.editPanel.querySelector('#pp_edit_auto_apply');
             this.editSubmit = this.editPanel.querySelector('#pp_edit_submit');
             this.review = new PromptEditReview(this);
@@ -343,6 +351,7 @@ class PromptEditor {
             return;
         }
         this.editAutoApply.disabled = !!this.promptEdit;
+        this.editSubPrompts.disabled = !!this.promptEdit || this.describingImage;
         let ready = this.describingImage ? this.referenceImage || this.useImages?.checked : this.editInstruction.value.trim();
         this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.referenceReader || !ready;
         this.editInstruction.placeholder = this.describingImage
@@ -411,6 +420,20 @@ class PromptEditor {
         this.request();
     }
 
+    promptTags(value) {
+        let tags = [];
+        let depth = 0, start = 0;
+        for (let i = 0; i < value.length; i++) {
+            if (value[i] == '<' && depth++ == 0) {
+                start = i;
+            }
+            else if (value[i] == '>' && depth && --depth == 0) {
+                tags.push(value.slice(start, i + 1));
+            }
+        }
+        return depth ? null : JSON.stringify(tags);
+    }
+
     requestPromptEdit() {
         let edit = this.promptEdit;
         if (!this.promptEditIsCurrent()) {
@@ -434,7 +457,10 @@ class PromptEditor {
         edit.running = true;
         this.busy = true;
         this.editStatus.textContent = describing ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
-        let context = describing || edit.selection ? '' : edit.original;
+        let context = edit.selection || (describing && !edit.original.includes('<')) ? '' : edit.original;
+        if (!edit.selection && !describing && this.editSubPrompts.checked) {
+            input.processSubPrompts = true;
+        }
         let original = edit.original;
         if (edit.selection) {
             let { start, end } = edit.selection;
@@ -456,12 +482,14 @@ class PromptEditor {
                 }
                 else {
                     let text = data.completion?.trim();
-                    let tags = value => JSON.stringify(value.match(/<[^>]*>/g) || []);
+                    if (text && !edit.selection && original.includes('<')) {
+                        text = data.completion;
+                    }
                     if (text && edit.selection) {
                         text = original.match(/^\s*/)[0] + text + original.match(/\s*$/)[0];
                     }
                     if (!text || edit.original.length - original.length + text.length > 8192
-                        || (edit.selection ? /[<>]/.test(text) : tags(text) != tags(original))) {
+                        || (edit.selection ? /[<>]/.test(text) : this.promptTags(text) != this.promptTags(original))) {
                         this.reportEditError('The edited prompt is empty, exceeds 8192 characters, or changes prompt tags. Try different edit instructions.');
                     }
                     else if (text.trim() == original.trim()) {

@@ -7,6 +7,8 @@ using SwarmUI.Media;
 using SwarmUI.Text2Image;
 using SwarmUI.Utils;
 using SwarmUI.WebAPI;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PromptEdit;
 
@@ -106,8 +108,8 @@ public class PromptEditExtension : Extension
         model = Register<string>(new("[PP] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
             UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session)]));
         encoderType = Register<string>(new("[PP] Encoder Type", "", "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
-        useImages = Register<bool>(new("[PP] Use Images For Suggestions",
-            "(Suggestions only) Send attached prompt images, Init Image and Video End Image to the configured backend for each suggestion and rewrite. Requires a vision-capable model. Not required for Edit reference images.", "false"));
+        useImages = Register<bool>(new("[PP] Use Images",
+            "Send attached prompt images, Init Image and Video End Image to the configured backend for suggestions and manual edits. Requires a vision-capable model. Not required for Edit reference images.", "false"));
         systemPrompt = Register<string>(new("[PP] System Prompt", "Choose a saved prompt or None for the model's own template. Use Edit to manage your prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
@@ -372,12 +374,147 @@ public class PromptEditExtension : Extension
     }
 
     [API.APIDescription("Creates or edits a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"generation_active\": true or \"interrupted\": true")]
-    public async Task<JObject> PromptPredictComplete(Session session,
+    public Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before an insertion or legacy rewrite, or the entire prompt including tags for a full edit. Leave empty for instruction-driven selection edits or prompt creation. The combined prompt limit is 8192 characters.")] string context,
         [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
-        [API.APIParameter("Instructions to edit selected text or, without a selection, the entire context. Limited to 8192 characters. Uses ppeditsystemprompt and an 8192-token budget.")] string editInstruction = "")
+        [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses ppeditsystemprompt and an 8192-token budget.")] string editInstruction = "",
+        [API.APIParameter("Apply the same edit independently to each nonempty Swarm sub-prompt.")] bool processSubPrompts = false)
+    {
+        if (!string.IsNullOrWhiteSpace(editInstruction) && selected == "" && after == ""
+            && context is { Length: <= 8192 } && context.Contains('<'))
+        {
+            return EditSections(context, processSubPrompts && raw["ppeditsystemprompt"]?.ToString() != ImageToText,
+                text => Complete(session, text, raw, "", "", editInstruction));
+        }
+        return Complete(session, context, raw, selected, after, editInstruction);
+    }
+
+    private static bool IsPromptSection(string tag)
+    {
+        // Some Swarm versions omit the bare segment and indexed edit markers from PartPrefixes.
+        return PromptRegion.PartPrefixes.Any(prefix => tag.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            || tag.Equals("<segment>", StringComparison.OrdinalIgnoreCase)
+            || Regex.IsMatch(tag, @"^<edit\[[0-9]+\]>$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    private static async Task<JObject> EditSections(string prompt, bool processSubPrompts, Func<string, Task<JObject>> generate)
+    {
+        // Only top-level tags can start a section. Never expand wildcards or other functions while editing.
+        List<(int Start, int End)> tags = [];
+        int depth = 0, start = 0;
+        for (int i = 0; i < prompt.Length; i++)
+        {
+            if (prompt[i] == '<' && depth++ == 0)
+            {
+                start = i;
+            }
+            else if (prompt[i] == '>' && depth > 0 && --depth == 0)
+            {
+                tags.Add((start, i + 1));
+            }
+        }
+        if (depth != 0)
+        {
+            return new() { ["error"] = "Close the unfinished prompt tag before editing." };
+        }
+
+        StringBuilder result = new(), source = new(), trailing = new();
+        int last = 0, sectionStart = 0, edited = 0;
+        bool global = true;
+        tags.Add((prompt.Length, prompt.Length));
+        foreach ((int from, int to) in tags)
+        {
+            string chunk = prompt[last..from];
+            if (source.Length > 0 && chunk.Length > 0 && !char.IsWhiteSpace(source[^1]) && !char.IsWhiteSpace(chunk[0]))
+            {
+                source.Append(' ');
+            }
+            source.Append(chunk);
+            string tag = prompt[from..to];
+            last = to;
+            if (tag.Length > 0 && !IsPromptSection(tag))
+            {
+                // As in Prompt Enhancer, keep leading tags before the rewrite and other tags after it.
+                if (trailing.Length == 0 && string.IsNullOrWhiteSpace(chunk))
+                {
+                    result.Append(source).Append(tag);
+                    source.Clear();
+                    sectionStart = to;
+                }
+                else
+                {
+                    if (trailing.Length > 0)
+                    {
+                        trailing.Append(' ');
+                    }
+                    trailing.Append(tag);
+                }
+                continue;
+            }
+            string original = prompt[sectionStart..from];
+            string plain = source.ToString().Trim();
+            // A prompt containing only control tags can still be created from instructions.
+            bool creating = global && tag.Length == 0 && plain.Length == 0;
+            if (plain.Length == 0 && !creating)
+            {
+                result.Append(original);
+            }
+            else
+            {
+                JObject reply = await generate(plain);
+                if (reply["completion"] is null)
+                {
+                    return reply;
+                }
+                string text = reply["completion"].ToString().Trim();
+                if (text.Length == 0 || text.Contains('<') || text.Contains('>'))
+                {
+                    return new() { ["error"] = "The edited text is empty or contains prompt tags. Try different edit instructions." };
+                }
+                edited++;
+                if (creating)
+                {
+                    result.Append(original.Length == 0 ? " " : original).Append(text);
+                }
+                else if (text == plain)
+                {
+                    result.Append(original);
+                }
+                else
+                {
+                    result.Append(original[..(original.Length - original.TrimStart().Length)]).Append(text);
+                    if (trailing.Length > 0)
+                    {
+                        result.Append(' ').Append(trailing);
+                    }
+                    result.Append(original[original.TrimEnd().Length..]);
+                }
+            }
+            if (!processSubPrompts)
+            {
+                result.Append(prompt[from..]);
+                break;
+            }
+            result.Append(tag);
+            global = false;
+            sectionStart = to;
+            source.Clear();
+            trailing.Clear();
+        }
+        if (edited == 0)
+        {
+            return new() { ["error"] = processSubPrompts ? "No prompt text to edit." : "No global text to edit. Add text or enable Process Sub-Prompts." };
+        }
+        if (result.Length > 8192)
+        {
+            return new() { ["error"] = "The edited prompt exceeds 8192 characters. Ask for a shorter edit." };
+        }
+        return new() { ["completion"] = result.ToString() };
+    }
+
+    private async Task<JObject> Complete(Session session, string context, JObject raw, string selected, string after, string editInstruction)
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
@@ -488,8 +625,8 @@ public class PromptEditExtension : Extension
             else if (editing)
             {
                 guidance = "\nEdit the entire image prompt in the JSON field prompt according to edit_instruction. "
-                    + "Return the complete edited prompt, not just the changes, preserving line breaks and every <...> prompt tag exactly, in the same order. "
-                    + "Do not include surrounding quotes, code fences, JSON or commentary.";
+                    + "Return the complete edited prompt, not just the changes, preserving line breaks. "
+                    + "Do not include tags, surrounding quotes, code fences, JSON or commentary.";
                 context = new JObject { ["prompt"] = context, ["edit_instruction"] = editInstruction }.ToString(Newtonsoft.Json.Formatting.None);
             }
             else if (selected.Length > 0)

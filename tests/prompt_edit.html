@@ -138,6 +138,8 @@ async function run() {
         && document.querySelector('#bottombartabcollection a').textContent === 'Prompt Edit', 'register native bottom bar tab');
     const group = document.getElementById('pp_suggestions_enabled');
     const parameters = tab.querySelector('#input_ppmodel').closest('.pp-section');
+    check(parameters.querySelector('#input_ppuseimages')?.closest('.auto-input').querySelector('.auto-input-name').textContent === 'Use Images For Suggestions',
+        'keep the shared image checkbox under Parameters with its display name and stable ID');
     check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_ppsystemprompt'))
         && parameters.contains(tab.querySelector('#input_pppreset')), 'saved switch belongs to Suggestions and sampling shares model section');
     check(!tab.textContent.includes('[PP]') && tab.textContent.includes('Suggestions System Prompt')
@@ -468,6 +470,7 @@ async function run() {
     check(!group.checked && getCookie('group_toggle_promptpredict') === 'no', 'prediction failure disables only suggestions');
     const editInstruction = document.getElementById('pp_edit_instruction');
     const autoApply = document.getElementById('pp_edit_auto_apply');
+    const subPrompts = document.getElementById('pp_edit_sub_prompts');
     const submit = document.getElementById('pp_edit_submit');
     const discard = document.getElementById('pp_edit_discard');
     const editStatus = document.getElementById('pp_edit_status');
@@ -490,6 +493,7 @@ async function run() {
     await wait();
     check(!requests.length, 'typing edit instructions does not request predictions');
     const named = startPromptEdit();
+    check(!subPrompts.checked && !named.input.processSubPrompts, 'sub-prompts are preserved by default');
     submit.click();
     check(!requests.length && submit.disabled && !discard.hidden, 'prevent duplicate submissions while editing');
     check(named.input.context === original && named.input.editInstruction === editInstruction.value
@@ -591,6 +595,24 @@ async function run() {
     check(!edited.hidden, 'new edit preview survives obsolete completion');
     reviewCancel.click();
 
+    const sections = '<lora:portrait:0.8> A woman.\n<region:0,0,1,1> A woman. <peignore:<random:a,b> trigger>\n';
+    edit(sections, 0);
+    subPrompts.click();
+    const allSections = startPromptEdit();
+    check(allSections.input.processSubPrompts === true && allSections.input.context === sections && subPrompts.disabled,
+        'request independent edits with the original Swarm section boundaries');
+    allSections.reply({ completion: sections.replaceAll('A woman', 'Susan') });
+    check(review.open && box.value === sections, 'review the combined result before changing any section');
+    reviewSubmit.click();
+    const retrySections = requests.shift();
+    check(retrySections.input.processSubPrompts && retrySections.input.context === sections, 'regenerate all sections from the original');
+    retrySections.reply({ completion: sections.replaceAll('A woman', 'Mary') });
+    apply.click();
+    check(box.value === sections.replaceAll('A woman', 'Mary'), 'apply all sections together without trimming the final newline');
+    startPromptEdit().reply({ completion: sections.replace('trigger', 'changed') });
+    check(errors.shift()?.includes('tags') && box.value.includes('trigger'), 'reject changes after a nested tag inside a protected tag');
+    subPrompts.click();
+
     box.focus();
     edit('A woman.', 8);
     await wait();
@@ -664,6 +686,7 @@ async function run() {
     editSystemPrompt.value = 'Image-to-Text';
     triggerChangeFor(editSystemPrompt);
     const describe = startPromptEdit();
+    check(subPrompts.disabled && !describe.input.processSubPrompts, 'image descriptions do not repeat for sub-prompts');
     check(describe.input.ppeditsystemprompt === 'Image-to-Text' && describe.input.promptimages.length === 1
         && describe.input.editInstruction.includes('Describe') && describe.input.context === '', 'image-only description request');
     describe.reply({ completion: 'A dog sits in the foreground.' });
