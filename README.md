@@ -1,6 +1,6 @@
 # SwarmUI Prompt Predict
 
-Suggests insertions and rewrites anywhere in the Generate tab's main positive prompt. It runs a separate text generation job on Swarm's configured ComfyUI backend, optionally guided by reference images. No Prompt Enhancer installation or external LLM server is needed.
+Suggests insertions and rewrites anywhere in the Generate tab's main positive prompt. It runs a separate text generation job on Swarm's configured ComfyUI backend, optionally guided by reference images. No external LLM server is needed.
 
 ## Setup
 
@@ -41,7 +41,7 @@ Short, Medium and Long also put editable length guidance in **Additional Instruc
 
 Click **Edit** beside **[PP] System Prompt**. **Default** is read-only and contains no length guidance. Choose **Edit Copy** to customize it under a different name, or **New** to start blank. Enter a name and up to 8192 characters of instructions, then **Save** to select it for predictions. Changing the name renames a custom prompt. **Delete** removes a custom prompt. If you previously customized Default, look for **Previous Default** in the list.
 
-Prompts are stored per SwarmUI user, separately from Prompt Enhancer. Editing requires the **[Prompt Predict] Edit System Prompts** permission. The previous free-text setting is not automatically saved to the library.
+Prompts are stored per SwarmUI user. Editing requires the **[Prompt Predict] Edit System Prompts** permission. The previous free-text setting is not automatically saved to the library.
 
 **Prompt context:** Each request sends the full plain prompt and prediction settings to the configured backend. Prompt tags are omitted, and edits inside tags or across tags are skipped. The previous Context Length setting no longer applies. Above 8192 characters (including tags), a notice appears and predictions pause rather than truncating the prompt. Shorten the prompt to resume.
 
