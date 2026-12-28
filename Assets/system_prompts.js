@@ -41,9 +41,26 @@ class PromptPredictEditor {
 
     bindPresets(dropdown) {
         let controls = this.fields.map(id => getRequiredElementById(`input_${id}`));
+        let instructions = getRequiredElementById('input_ppadditionalinstructions');
+        let lengths = new Map([
+            ['Short', 'Use just a few descriptive words.'],
+            ['Medium', 'Use one short descriptive phrase.'],
+            ['Long', 'Use several connected descriptive phrases with specific visual details on one line.']
+        ]);
         let matches = values => controls.every((control, i) => Number(control.value) == values[this.fields[i]]);
-        let apply = () => {
+        let apply = (initial = false) => {
             let values = this.entries?.[dropdown.value];
+            if (lengths.has(dropdown.value) && (!initial || !instructions.value)) {
+                let lines = instructions.value.split('\n');
+                if ([...lengths.values()].includes(lines[0])) {
+                    lines.shift();
+                }
+                let next = lengths.get(dropdown.value) + (lines.join('\n') ? `\n${lines.join('\n')}` : '');
+                if (next != instructions.value) {
+                    instructions.value = next;
+                    triggerChangeFor(instructions);
+                }
+            }
             if (!values || dropdown.value == 'Custom' || matches(values)) {
                 return;
             }
@@ -52,7 +69,7 @@ class PromptPredictEditor {
             }
             controls.forEach(control => triggerChangeFor(control));
         };
-        dropdown.addEventListener('change', apply);
+        dropdown.addEventListener('change', () => apply());
         let manual = () => {
             if (dropdown.value != 'Custom' && !matches(this.entries?.[dropdown.value] ?? {})) {
                 dropdown.value = 'Custom';
@@ -75,7 +92,7 @@ class PromptPredictEditor {
                 triggerChangeFor(dropdown);
             }
             else {
-                apply();
+                apply(true);
             }
         }, 0, error => this.reportError(error));
     }
@@ -142,8 +159,19 @@ class PromptPredictEditor {
                 this.name.focus();
             }
         };
-        this.modal.querySelector(`#${id}_save`).onclick = () => {
+        this.save = this.modal.querySelector(`#${id}_save`);
+        this.save.onclick = () => {
+            if (this.name.readOnly) {
+                this.select('');
+                this.inputs[0].value = this.entries.Default;
+                this.name.focus();
+                return;
+            }
             let name = this.name.value.trim();
+            if (!this.presets && name == 'Default') {
+                this.reportError('Default is read-only. Enter a different name.');
+                return;
+            }
             if (![...this.inputs].every(input => input.reportValidity())) {
                 return;
             }
@@ -189,12 +217,17 @@ class PromptPredictEditor {
 
     select(name) {
         this.selected = this.list.value = this.name.value = name;
+        let readOnly = !this.presets && name == 'Default';
+        this.name.readOnly = readOnly;
+        this.save.textContent = readOnly ? 'Edit Copy' : 'Save';
         for (let input of this.inputs) {
+            input.readOnly = readOnly;
             let value = this.presets ? this.entries[name]?.[input.name] ?? getRequiredElementById(`input_${input.name}`).value : this.entries[name] ?? '';
             input.value = value;
             input.defaultValue = input.value;
         }
-        this.remove.disabled = !name;
+        this.remove.hidden = readOnly;
+        this.remove.disabled = !name || readOnly;
         this.remove.textContent = this.builtins.includes(name) ? 'Reset' : 'Delete';
     }
 

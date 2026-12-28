@@ -106,8 +106,12 @@ async function run() {
     const initial = requests.shift();
     check(initial.api === 'PromptPredictListPresets' && !requests.length && preset.value === 'Medium', 'one library load after rebinding');
     initial.reply({ presets });
+    const instructions = document.getElementById('input_ppadditionalinstructions');
+    check(instructions.value === 'Use one short descriptive phrase.', 'initial Medium guidance');
+    instructions.value += '\nKeep the same lighting.';
     preset.value = 'Short';
     triggerChangeFor(preset);
+    check(instructions.value === 'Use just a few descriptive words.\nKeep the same lighting.', 'replace length only');
     check(preset.value === 'Short' && document.getElementById('input_ppmaxtokens').value === '12'
         && document.getElementById('input_pptemperature').value === '0.35' && document.getElementById('input_pptopp').value === '0.85', 'short sampling controls');
     const temperature = document.getElementById('input_pptemperature');
@@ -132,14 +136,18 @@ async function run() {
     check(preset.value === 'Medium' && temperature.value === '0.45', 'restore medium');
     preset.value = 'Long';
     triggerChangeFor(preset);
+    check(instructions.value.startsWith('Use several connected descriptive phrases') && instructions.value.split('\n')[1] === 'Keep the same lighting.', 'Long preserves other guidance');
     check(document.querySelectorAll('#pp_prompt_edit').length === 1, 'one editor after rebuild');
     document.getElementById('pp_prompt_edit').click();
     const list = requests.shift();
     check(list.api === 'PromptPredictListSystemPrompts', 'load independent prompt library');
     list.reply({ prompts: { Default: 'Original' } });
     const modal = document.getElementById('pp_prompt_modal');
-    check(modal.querySelector('textarea').value === 'Original' && modal.querySelector('#pp_prompt_delete').textContent === 'Reset', 'resettable Default');
-    modal.querySelector('#pp_prompt_new').click();
+    check(modal.querySelector('textarea').readOnly && modal.querySelector('input').readOnly
+        && modal.querySelector('#pp_prompt_delete').disabled, 'read-only Default');
+    modal.querySelector('#pp_prompt_save').click();
+    check(!modal.querySelector('textarea').readOnly && modal.querySelector('textarea').value === 'Original'
+        && !modal.querySelector('input').value, 'edit an unnamed copy of Default');
     modal.querySelector('input').value = 'Short';
     modal.querySelector('textarea').value = 'One word';
     modal.querySelector('#pp_prompt_save').click();
@@ -170,7 +178,6 @@ async function run() {
         key('Tab');
         check(box.value === 'a figure ' + (expected ? expected + ' ' : '') + upcoming, 'keep original upcoming text intact');
     }
-    const instructions = document.getElementById('input_ppadditionalinstructions');
     edit('a lighthouse on a coast', 13);
     await wait();
     const outdated = requests.shift();

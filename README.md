@@ -17,7 +17,7 @@ Suggests insertions and rewrites anywhere in the Generate tab's main positive pr
 
 ## Controls
 
-Choose **[PP] Preset** to apply three editable controls without changing any other settings. SwarmUI remembers the selection like other parameters.
+Choose **[PP] Preset** to apply these three editable sampling controls. SwarmUI remembers the selection like other parameters.
 
 | Preset | Max Tokens | Temperature | Top P |
 | --- | ---: | ---: | ---: |
@@ -27,7 +27,7 @@ Choose **[PP] Preset** to apply three editable controls without changing any oth
 
 Adjusting any of these controls switches to **Custom** without changing a saved preset. To capture your current values, click **Edit** beside **[PP] Preset**, choose **New**, enter a name, and **Save**. The editor also lets you change or rename a preset, delete a custom preset, or reset Short, Medium or Long to the values above. Presets are private to your SwarmUI user. Editing requires the **[Prompt Predict] Edit Presets** permission.
 
-Short and Long also guide the built-in **Default** toward a few words or several descriptive phrases. Saved system prompts, including an edited Default, keep their own instructions. Max Tokens is a limit, not a guaranteed output length.
+Short, Medium and Long also put editable length guidance in **Additional Instructions**: a few words, one short phrase or several connected phrases. Switching between them replaces the preset's first line and keeps your other instructions. Custom presets store only the three numeric settings. Max Tokens is a limit, not a guaranteed output length.
 
 - **Encoder Type:** Applies only to separate encoders. Auto uses ComfyUI's default `stable_diffusion` loader mode for weight detection. The diffusion model option uses Swarm's own loader.
 - **Use Images** (off by default): With a vision-capable model such as Qwen3-VL, use reference images for insertions and rewrites. Each request sends attached prompt images in order, then the enabled **Init Image** (the current image editor canvas when active) and **Video End Image**. Audio, video clips and masks are not included. Without images, predictions remain text-only.
@@ -39,7 +39,7 @@ Short and Long also guide the built-in **Default** toward a few words or several
 
 ### Managing system prompts
 
-Click **Edit** beside **[PP] System Prompt**. Choose **New** to start blank, or select a prompt to edit it. Enter a name and up to 8192 characters of instructions, then **Save** to select it for predictions. Changing the name renames a custom prompt. **Delete** removes a custom prompt; **Reset** restores the built-in **Default** after edits. Renaming **Default** saves the edited version under the new name and restores the original **Default**.
+Click **Edit** beside **[PP] System Prompt**. **Default** is read-only and contains no length guidance. Choose **Edit Copy** to customize it under a different name, or **New** to start blank. Enter a name and up to 8192 characters of instructions, then **Save** to select it for predictions. Changing the name renames a custom prompt. **Delete** removes a custom prompt. If you previously customized Default, look for **Previous Default** in the list.
 
 Prompts are stored per SwarmUI user, separately from Prompt Enhancer. Editing requires the **[Prompt Predict] Edit System Prompts** permission. The previous free-text setting is not automatically saved to the library.
 
