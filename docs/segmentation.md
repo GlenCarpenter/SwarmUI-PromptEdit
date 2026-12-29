@@ -4,6 +4,8 @@
 
 Click **Segment Prompt** in **Prompt Segmentation** to highlight editable phrases without changing the positive prompt. This runs the configured text model once, without images. Suggestions can stay off.
 
+When there are matches, **Segments** appears inside **Prompt Segmentation**, to the right of the controls when space allows and below them otherwise. It contains the scrollable chip list, filters, and **Delete Selected**. Clearing the segments frees that space; filtering out all matches keeps the filters available.
+
 By default, only the global prompt is analyzed. Enable **Process Sub-Prompts** here to include text after Swarm section markers in the same analysis. This is independent of the [Edit Prompt option](edit-prompt.md#swarm-tags-and-sub-prompts). Swarm tags and their contents are excluded from analysis.
 
 ## Choose how to edit

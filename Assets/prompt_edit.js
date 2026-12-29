@@ -397,20 +397,12 @@ class PromptEditor {
                 container.append(description);
                 this.addParameterControls(panel, container, ids, displayNames);
             };
-            addControls(addCard('Edit prompt'), 'Describe a change to the positive prompt or create a new one from instructions.',
-                ['pededitsystemprompt']);
-
-            this.segmentation.promptContainer.replaceChildren();
-            this.addParameterControls(panel, this.segmentation.promptContainer, ['pedsegmentationsystemprompt'], displayNames);
-            this.segmentation.systemPrompt = this.segmentation.promptContainer.querySelector('select');
-            this.segmentation.systemPrompt.addEventListener('change', () => this.segmentation.clear());
-            panel.append(this.segmentation.card);
-
             let options = addCard('Options');
+            options.classList.add('pp-options');
             let parameters = document.createElement('strong');
             parameters.textContent = translate('Parameters');
             options.append(parameters);
-            addControls(options, 'Global settings affect edits, suggestions and segmentation. Manual edits have a separate budget of 8192 tokens per pass.',
+            addControls(options, 'Shared by editing, segmentation and suggestions.',
                 ['pedmodel', 'pedencodertype', 'pedthinking', 'pedgenerateimageafteredit']);
             let advanced = document.createElement('details');
             advanced.innerHTML = '<summary>Advanced Settings</summary>';
@@ -429,8 +421,19 @@ class PromptEditor {
             addControls(suggestions, 'Press Tab to accept an inline suggestion or Escape to dismiss. These settings do not affect manual edits.',
                 ['pedsuggestionspreset', 'pedsuggestionssystemprompt', 'pedsuggestionsadditionalinstructions', 'pedsuggestionsuseimages', 'pedsuggestionsmaxtokens', 'pedsuggestionstypingdelayms']);
             options.append(label, suggestions);
+
+            let editor = addCard('Edit prompt');
+            editor.classList.add('pp-editor');
+            addControls(editor, 'Describe a change to the positive prompt or create a new one from instructions.',
+                ['pededitsystemprompt']);
+
+            this.segmentation.promptContainer.replaceChildren();
+            this.addParameterControls(panel, this.segmentation.promptContainer, ['pedsegmentationsystemprompt'], displayNames);
+            this.segmentation.systemPrompt = this.segmentation.promptContainer.querySelector('select');
+            this.segmentation.systemPrompt.addEventListener('change', () => this.segmentation.clear());
+            panel.append(this.segmentation.card);
         }
-        this.buildEditControls(panel.querySelector('.pp-section'));
+        this.buildEditControls(panel.querySelector('.pp-editor'));
     }
 
     addParameterControls(panel, container, ids, displayNames) {

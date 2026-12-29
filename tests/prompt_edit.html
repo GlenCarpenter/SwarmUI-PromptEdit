@@ -164,13 +164,15 @@ async function run() {
     const parameters = tab.querySelector('#input_pedmodel').closest('.pp-section');
     check(document.getElementById('input_pedtopk').value === '33' && !getCookie('lastparam_input_pptopk'),
         'migrate remembered PP settings to the PED controls');
-    const [editCard, segmentationCard, optionsCard] = tab.querySelectorAll('.pp-section');
+    const [optionsCard, editCard, segmentationCard] = tab.querySelectorAll('.pp-section');
+    const resultsCard = segmentationCard.querySelector('.pp-segment-results');
+    const segmentControls = segmentationCard.querySelector('.pp-segment-controls');
     const suggestionSettings = optionsCard.querySelector('#pp_suggestion_settings');
     check(editCard.contains(tab.querySelector('#pp_edit_panel')) && optionsCard.contains(group)
-        && segmentationCard.id === 'pp_segmentation' && optionsCard === parameters
+        && segmentControls && optionsCard === parameters && !resultsCard.offsetWidth
         && optionsCard.querySelector('h6').textContent === 'Options'
         && optionsCard.querySelector('details').compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
-        'show Edit prompt, Prompt Segmentation and Options with parameters before the suggestions switch');
+        'show Options, Edit prompt and Prompt Segmentation with parameters before the suggestions switch');
     const advanced = parameters.querySelector('details');
     check(!advanced.open && advanced.querySelectorAll('[id^=input_ped]').length === 5
         && advanced.contains(tab.querySelector('#input_pedtemperature')) && !advanced.contains(tab.querySelector('#input_pedsuggestionspreset')),
@@ -191,7 +193,7 @@ async function run() {
         'suggestion presets stay in Suggestions and Parameters starts with Model');
     check([...tab.querySelectorAll('.pp-section')].every(card => !card.textContent.includes('[PED]'))
         && tab.textContent.includes('Suggestions System Prompt')
-        && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in the three cards');
+        && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in all cards');
     check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
         && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 17,
         'move toggle and all controls out of the sidebar without duplicates');
@@ -1218,6 +1220,40 @@ async function run() {
     requests.shift().reply({ segments: Array.from({ length: 100 }, (_, i) =>
         ({ start: i * 4, end: i === 99 ? box.value.length - 1 : i * 4 + 3, category: 'Character' })) });
     const phraseList = segmentCard.querySelector('.pp-segment-list');
+    check(resultsCard.contains(phraseList) && resultsCard.contains(cardFilters) && resultsCard.contains(deleteSelected),
+        'group segment search, deletion and chips in a dedicated column');
+    const layoutCards = [optionsCard, editCard, segmentationCard];
+    const grid = tab.querySelector('.input-group-content');
+    const suggestionsOn = group.checked;
+    group.checked = advanced.open = true;
+    for (const [width, columns] of [[18, 1], [39, 2], [55, 3], [78, 3], [100, 3], [160, 3]]) {
+        tab.style.width = `${width}rem`;
+        check(optionsCard.getBoundingClientRect().left === grid.parentElement.getBoundingClientRect().left,
+            `keep the cards left-aligned at ${width}rem`);
+        check(new Set(layoutCards.map(card => card.offsetLeft)).size === columns,
+            `arrange cards in ${columns} columns at ${width}rem`);
+        check(tab.scrollWidth <= tab.clientWidth && layoutCards.every(card => card.scrollWidth <= card.clientWidth + 1),
+            `avoid horizontal overflow at ${width}rem with expanded settings`);
+        check(group.offsetWidth >= 24 && group.offsetHeight >= 12, `keep the Suggestions switch visible at ${width}rem`);
+        if (columns === 2 || width >= 78) {
+            check(resultsCard.offsetTop === segmentControls.offsetTop && resultsCard.offsetLeft > segmentControls.offsetLeft,
+                `place results to the right of segmentation controls at ${width}rem`);
+        } else {
+            check(resultsCard.offsetTop > segmentControls.offsetTop, `stack results below controls at ${width}rem`);
+        }
+        if (width >= 78) {
+            check(layoutCards.every(card => card.offsetTop === editCard.offsetTop)
+                && optionsCard.offsetLeft < editCard.offsetLeft && editCard.offsetLeft < segmentationCard.offsetLeft
+                && optionsCard.offsetWidth <= grid.clientWidth * 0.20 && resultsCard.offsetWidth > optionsCard.offsetWidth,
+                `keep Options compact and allocate more room to chips at ${width}rem`);
+        }
+    }
+    tab.style.width = '100rem';
+    const editorWithResults = editCard.offsetWidth;
+    const optionsWithResults = optionsCard.offsetWidth;
+    tab.style.width = '';
+    group.checked = suggestionsOn;
+    advanced.open = false;
     const longChip = phraseList.lastElementChild;
     const [phrase, pencil] = longChip.children;
     const icon = pencil.getBoundingClientRect();
@@ -1276,6 +1312,11 @@ async function run() {
     phraseList.querySelector('.pp-segment-edit').click();
     check(referenceList.parentElement.hidden && !referenceList.children.length, 'hide segment references in individual selection edits');
     reviewCancel.click();
+    tab.style.width = '100rem';
+    clearSegments.click();
+    check(!resultsCard.offsetWidth && editCard.offsetWidth > editorWithResults && optionsCard.offsetWidth === optionsWithResults,
+        'collapse cleared results and reclaim width without enlarging Options');
+    tab.style.width = '';
     edit('Only phrase', 0);
     segment.click();
     requests.shift().reply({ segments: [{ start: 0, end: 11, category: 'Other' }] });

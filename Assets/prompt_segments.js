@@ -88,32 +88,36 @@ class PromptSegmentation {
             ['Composition', '#f788ca'], ['Objects', '#37cad6'], ['Text', '#b8e34b'],
             ['Dialogue', '#8795ff'], ['Other', '#a0a5af']
         ]);
-        this.card = document.createElement('section');
-        this.card.className = 'pp-section';
-        this.card.id = 'pp_segmentation';
+        this.card = createDiv('pp_segmentation', 'pp-section pp-segment-group');
         this.card.innerHTML = `
             <h6>Prompt Segmentation</h6>
-            <small>Click chips or categories to mark phrases for deletion. Click a pencil or prompt highlight to edit. Alt-click a highlight to place the cursor.</small>
-            <div class="pp-segment-key"></div>
-            <label title="Include the text after Swarm section markers. Tags themselves are always skipped.">
-                <input type="checkbox" id="pp_segment_subprompts" autocomplete="off"> Process Sub-Prompts
-            </label>
-            <label title="Run Segment Prompt again after Quick Delete applies. This uses one extra model pass to refresh highlights and the phrase list.">
-                <input type="checkbox" id="pp_resegment_after_delete" autocomplete="off"> Re-segment after Quick Delete
-            </label>
-            <div class="pp-segmentation-prompt"></div>
-            <div class="pp-prompt-toolbar">
-                <button type="button" class="basic-button" id="pp_segment">Segment Prompt</button>
-                <button type="button" class="basic-button" id="pp_edit_segments"
-                    title="Ask the model to rewrite sections using their highlighted phrases and categories. Review before applying.">Edit Segments</button>
-                <button type="button" class="basic-button" id="pp_clear_segments">Clear Segments</button>
-            </div>
-            <div class="pp-prompt-toolbar pp-segment-header">
+            <section class="pp-segment-controls">
+                <small>Click a category to select matching chips. Click a highlight to edit or Alt-click to place the cursor.</small>
+                <div class="pp-segment-key"></div>
+                <label title="Include the text after Swarm section markers. Tags themselves are always skipped.">
+                    <input type="checkbox" id="pp_segment_subprompts" autocomplete="off"> Process Sub-Prompts
+                </label>
+                <label title="Run Segment Prompt again after Quick Delete applies. This uses one extra model pass to refresh highlights and the phrase list.">
+                    <input type="checkbox" id="pp_resegment_after_delete" autocomplete="off"> Re-segment after Quick Delete
+                </label>
+                <div class="pp-segmentation-prompt"></div>
+                <div class="pp-prompt-toolbar">
+                    <button type="button" class="basic-button" id="pp_segment">Segment Prompt</button>
+                    <button type="button" class="basic-button" id="pp_edit_segments"
+                        title="Ask the model to rewrite sections using their highlighted phrases and categories. Review before applying.">Edit Segments</button>
+                    <button type="button" class="basic-button" id="pp_clear_segments">Clear Segments</button>
+                </div>
                 <small role="status" aria-live="polite"></small>
-                <button type="button" class="basic-button" id="pp_delete_selected" hidden disabled
-                    title="Quick Delete selected phrases and apply the cleanup without review.">Delete Selected</button>
-            </div>
-            <div class="pp-segment-list"></div>`;
+            </section>
+            <section class="pp-segment-results">
+                <div class="pp-prompt-toolbar pp-segment-header">
+                    <h6>Segments</h6>
+                    <button type="button" class="basic-button" id="pp_delete_selected" hidden disabled
+                        title="Quick Delete selected phrases and apply the cleanup without review.">Delete Selected</button>
+                </div>
+                <small>Click chips to select for deletion or use the pencil to edit.</small>
+                <div class="pp-segment-list"></div>
+            </section>`;
         this.run = this.card.querySelector('#pp_segment');
         this.edit = this.card.querySelector('#pp_edit_segments');
         this.clearButton = this.card.querySelector('#pp_clear_segments');

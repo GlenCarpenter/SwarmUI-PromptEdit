@@ -217,12 +217,18 @@
 }
 .pp-segment-list {
     align-items: flex-start;
+    align-content: flex-start;
     padding-inline-end: 0.75rem;
-    max-height: 16rem;
+    max-height: clamp(14rem, 32vh, 28rem);
 }
-.pp-segment-header {
-    justify-content: space-between;
-    padding-inline-end: 0.75rem;
+.pp-segment-controls, .pp-segment-results {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    align-self: start;
+}
+.pp-segment-results:has(.pp-segment-list:empty), .pp-segment-controls [role="status"]:empty {
+    display: none;
 }
 .pp-segment-header button {
     margin-inline-start: auto;
@@ -322,8 +328,9 @@ button.prompt-predict-preview:disabled {
     cursor: not-allowed;
 }
 #Prompt-Edit-Tab {
+    container: prompt-edit / inline-size;
     line-height: 1.4;
-    padding: 0.75rem;
+    padding: 0.5rem;
     box-sizing: border-box;
     overflow: auto;
 }
@@ -339,15 +346,48 @@ button.prompt-predict-preview:disabled {
 }
 #Prompt-Edit-Tab #input_group_content_promptedit {
     display: grid !important;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: 0.75rem;
+    gap: 0.625rem;
     padding: 0;
-    max-width: none;
+    max-width: 128rem;
+    margin-inline: 0 auto;
+}
+@container prompt-edit (min-width: 38rem) {
+    #Prompt-Edit-Tab #input_group_content_promptedit {
+        --pp-options-width: clamp(15rem, 17cqi, 22rem);
+        grid-template-columns: var(--pp-options-width) minmax(0, 1fr);
+    }
+    .pp-segment-group {
+        grid-column: 1 / -1;
+    }
+}
+@container prompt-edit (min-width: 54rem) {
+    #Prompt-Edit-Tab #input_group_content_promptedit {
+        grid-template-columns: var(--pp-options-width) minmax(0, 1.25fr) minmax(0, 1fr);
+    }
+    .pp-segment-group {
+        grid-column: auto;
+    }
+}
+@container prompt-edit (min-width: 77rem) {
+    #Prompt-Edit-Tab #input_group_content_promptedit:has(.pp-segment-list:not(:empty)) {
+        grid-template-columns: var(--pp-options-width) minmax(19rem, 1fr) minmax(39rem, 1.95fr);
+    }
+}
+@container prompt-edit (38rem <= width < 54rem) or (min-width: 77rem) {
+    .pp-segment-group:has(.pp-segment-list:not(:empty)) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+        column-gap: 1rem;
+    }
+    .pp-segment-group > h6 {
+        grid-column: 1 / -1;
+    }
 }
 .pp-section {
     min-width: 0;
-    padding: 0.75rem;
+    padding: clamp(0.5rem, 0.85cqi, 0.85rem);
+    overflow-wrap: anywhere;
     border: 1px solid var(--light-border);
     border-radius: 0.5rem;
     display: grid;
@@ -369,6 +409,19 @@ button.prompt-predict-preview:disabled {
     border-top: 1px solid var(--light-border, gray);
     padding-top: 0.5rem;
     cursor: pointer;
+}
+.pp-suggestions-toggle .form-switch {
+    flex: 0 0 2em;
+    padding: 0;
+    margin: 0;
+    min-height: 0;
+}
+.pp-suggestions-toggle .form-switch input {
+    display: block;
+    float: none;
+    width: 2em;
+    height: 1em;
+    margin: 0;
 }
 .pp-suggestions-toggle:has(input:not(:checked)) + .pp-suggestion-settings {
     display: none;
@@ -393,9 +446,19 @@ button.prompt-predict-preview:disabled {
 .pp-section .auto-dropdown-box label {
     flex-basis: 100%;
 }
-.pp-section .auto-dropdown {
+.pp-section .auto-input-name {
+    white-space: normal;
+}
+.pp-section :is(input, select, textarea, button) {
+    box-sizing: border-box;
     max-width: 100%;
     min-width: 0;
+}
+.pp-section .auto-dropdown-box select {
+    flex: 1 1 6rem;
+}
+.pp-section .basic-button {
+    white-space: normal;
 }
 #pp_review {
     width: min(94vw, 78rem);
