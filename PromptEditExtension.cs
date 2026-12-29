@@ -111,7 +111,7 @@ public class PromptEditExtension : Extension
             "Only used for a separate encoder. Leave Auto for weight detection, or choose the loader type required by your encoder.",
             "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
         useImages = Register<bool>(new("[PP] Use Images",
-            "Send attached prompt images, Init Image and Video End Image to the configured backend for suggestions and manual edits. Requires a vision-capable model. Not required for Edit reference images.", "false"));
+            "Send attached prompt images, Init Image and Video End Image with inline suggestions only. Requires a vision-capable model. Manual edits use only their reference dropzone.", "false"));
         systemPrompt = Register<string>(new("[PP] System Prompt", "Sets the style of inline suggestions only. Choose None to omit the system message, or Edit to manage saved suggestion prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));

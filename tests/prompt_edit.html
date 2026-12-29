@@ -138,13 +138,12 @@ async function run() {
         && document.querySelector('#bottombartabcollection a').textContent === 'Prompt Edit', 'register native bottom bar tab');
     const group = document.getElementById('pp_suggestions_enabled');
     const parameters = tab.querySelector('#input_ppmodel').closest('.pp-section');
-    const [globalSettings, suggestionSettings] = parameters.querySelectorAll('fieldset');
-    check(globalSettings.querySelector('legend').textContent === 'Global'
-        && globalSettings.querySelector('#input_ppuseimages')?.closest('.auto-input').textContent.includes('Use Images (Edits & Suggestions)')
-        && globalSettings.contains(tab.querySelector('#input_pptemperature')), 'group shared controls under Global');
-    check(suggestionSettings.querySelector('legend').textContent === 'Suggestions Only'
-        && ['ppmaxtokens', 'pptypingdelayms'].every(id => suggestionSettings.querySelector(`#input_${id}`)?.closest('.auto-input').textContent.includes('Suggestions Only')),
-        'group and label suggestion limits separately within Parameters');
+    const [editCard, suggestionSettings, parameterCard] = tab.querySelectorAll('.pp-section');
+    check(editCard.contains(tab.querySelector('#pp_edit_panel')) && suggestionSettings.contains(group) && parameterCard === parameters,
+        'show Edit prompt, Suggestions and Parameters in order');
+    check(parameters.contains(tab.querySelector('#input_pptemperature')), 'keep shared controls in Parameters');
+    check(['ppuseimages', 'ppmaxtokens', 'pptypingdelayms'].every(id => suggestionSettings.querySelector(`#input_${id}`)?.closest('.auto-input').textContent.includes('Suggestions Only')),
+        'group and label suggestion settings inside Suggestions');
     check([...tab.querySelectorAll('.pp-section')].every(card => card.querySelector('small')?.textContent.trim())
         && group.closest('.pp-section').contains(tab.querySelector('#input_ppadditionalinstructions')), 'explain each card and keep suggestion instructions beside the switch');
     check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_ppsystemprompt'))
@@ -405,11 +404,11 @@ async function run() {
     button.click();
     submitSelection('Make it a beach.');
     const visionRewrite = requests.shift();
-    check(visionRewrite.input.selected === 'coast' && visionRewrite.input.promptimages.join(',') === 'inputs/second.png'
-        && !('initimage' in visionRewrite.input || 'videoendimage' in visionRewrite.input), 'rewrite skips video and disabled frames');
+    check(visionRewrite.input.selected === 'coast' && !visionRewrite.input.ppuseimages && !visionRewrite.input.promptimages
+        && !('initimage' in visionRewrite.input || 'videoendimage' in visionRewrite.input), 'selection edits ignore suggestion images');
     visionRewrite.reply({ completion: 'beach' });
     apply.click();
-    check(box.value === 'a beach', 'image-guided rewrite');
+    check(box.value === 'a beach', 'selection rewrite with suggestion images enabled');
     edit('a scene', 7);
     await wait();
     const inFlight = requests.shift();
@@ -505,8 +504,12 @@ async function run() {
     check(!requests.length && submit.disabled && !discard.hidden, 'prevent duplicate submissions while editing');
     check(named.input.context === original && named.input.editInstruction === editInstruction.value
         && !named.input.selected && !named.input.after, 'edit the whole multiline prompt including tags, not the selection');
-    check(named.input.ppmodel === 'test' && named.input.ppuseimages === true
-        && named.input.promptimages.join(',') === 'inputs/second.png', 'reuse model and enabled image context');
+    check(named.input.ppmodel === 'test' && !named.input.ppuseimages && !named.input.promptimages
+        && !named.input.textencodedimage, 'full edits reuse the model without suggestion images or sizing');
+    document.querySelector('#alt_prompt_image_area img').dataset.filedata = 'inputs/new.png';
+    await wait();
+    document.getElementById('input_ppuseimages').click();
+    check(!discard.hidden, 'changing suggestion attachments or the image switch preserves pending edits');
     check(named.input.ppeditsystemprompt === 'Scene Edits' && named.input.ppsystemprompt === 'Brief', 'send independent edit system prompt selection');
     named.reply({ completion: replacement });
     check(!group.checked, 'manual submissions work without enabling suggestions');
@@ -694,6 +697,7 @@ async function run() {
     const selectionDrop = review.querySelector('#pp_selection_reference_drop');
     const selectionRemove = review.querySelector('#pp_selection_reference_remove');
     const mainImage = drop.querySelector('img').src;
+    useImages.click();
     check(mainImage === originalCanvas.toDataURL(), 'keep an exact 1 MP reference unchanged');
     box.focus();
     edit('A red dog outdoors.', 2, 9);
@@ -702,7 +706,7 @@ async function run() {
         'selection starts with the current edit reference');
     submitSelection('Match the reference.');
     const inherited = requests.shift();
-    check(inherited.input.promptimages[0] === mainImage && inherited.input.selected === 'red dog'
+    check(inherited.input.promptimages.length === 1 && inherited.input.promptimages[0] === mainImage && inherited.input.selected === 'red dog'
         && selectionDrop.disabled && selectionRemove.disabled, 'lock the inherited selection reference during generation');
     inherited.reply({ completion: 'brown dog' });
     selectionRemove.click();
@@ -710,6 +714,7 @@ async function run() {
     reviewSubmit.click();
     const withoutImage = requests.shift();
     check(!withoutImage.input.promptimages && !withoutImage.input.ppuseimages, 'removed selection reference does not fall back to the main image');
+    useImages.click();
     withoutImage.reply({ completion: 'black dog' });
     const canvas = document.createElement('canvas');
     canvas.width = 1200;
@@ -760,7 +765,8 @@ async function run() {
     remove.click();
     withReference.reply({ completion: 'Obsolete dog description.' });
     check(edited.hidden && box.value === '  ' && remove.hidden, 'removing a reference invalidates its pending result');
-    check(submit.disabled, 'Image-to-Text requires an image even with instructions');
+    useImages.click();
+    check(submit.disabled, 'Image-to-Text requires a dropzone reference even with suggestion images enabled');
     editSystemPrompt.value = 'Default';
     triggerChangeFor(editSystemPrompt);
     const noReference = startPromptEdit();

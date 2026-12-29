@@ -91,7 +91,7 @@ class PromptEditor {
         };
         this.imageObserver = new MutationObserver(() => {
             if (this.useImages?.checked) {
-                this.onSettingChange();
+                this.onSuggestionChange();
             }
         });
         postParamBuildSteps.push(() => this.bindSettings());
@@ -141,13 +141,12 @@ class PromptEditor {
         document.getElementById('input_ppadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
         for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
-            let suggestionOnly = ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms', 'ppmaxtokens'].includes(id);
+            let suggestionOnly = ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms', 'ppmaxtokens', 'ppuseimages'].includes(id);
             document.getElementById(`input_${id}`)?.addEventListener('change', suggestionOnly ? this.onSuggestionChange : this.onSettingChange);
             document.getElementById(`input_${id}_toggle`)?.addEventListener('change', this.onSettingChange);
         }
         this.useImages = document.getElementById('input_ppuseimages');
         this.editSystemPrompt = getRequiredElementById('input_ppeditsystemprompt');
-        this.useImages?.addEventListener('change', this.onSettingChange);
         for (let id of ['alt_prompt_image_area', 'input_initimage', 'input_videoendimage']) {
             let element = document.getElementById(id);
             if (element) {
@@ -165,19 +164,18 @@ class PromptEditor {
                 ppadditionalinstructions: 'Additional Instructions (Suggestions Only)',
                 ppmaxtokens: 'Max Tokens (Suggestions Only)',
                 pptypingdelayms: 'Typing Delay (ms, Suggestions Only)',
-                ppuseimages: 'Use Images (Edits & Suggestions)'
+                ppuseimages: 'Use Images (Suggestions Only)'
             };
             let sections = [
                 ['Edit prompt', 'Describe a change to the positive prompt, or leave the prompt empty to create one from instructions.',
                     ['ppeditsystemprompt']],
+                ['Suggestions', 'Enable inline completions as you type. Press Tab to accept or Escape to dismiss. These settings do not affect manual edits.',
+                    ['ppsystemprompt', 'ppadditionalinstructions', 'ppuseimages', 'ppmaxtokens', 'pptypingdelayms']],
                 ['Parameters', 'Global settings affect both edits and suggestions. Manual edits have a separate budget of 8192 tokens per pass.',
-                    ['ppmodel', 'ppencodertype', 'ppuseimages', 'ppthinking', 'pppreset',
-                        'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty'],
-                    ['ppmaxtokens', 'pptypingdelayms']],
-                ['Suggestions', 'Enable inline completions as you type. Press Tab to accept or Escape to dismiss. These instructions do not affect manual edits.',
-                    ['ppsystemprompt', 'ppadditionalinstructions']]
+                    ['ppmodel', 'ppencodertype', 'ppthinking', 'pppreset',
+                        'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty']]
             ];
-            for (let [title, help, ids, suggestionIds] of sections) {
+            for (let [title, help, ids] of sections) {
                 let section = document.createElement('section');
                 section.className = 'pp-section';
                 let heading = document.createElement('h6');
@@ -190,26 +188,11 @@ class PromptEditor {
                 let description = document.createElement('small');
                 description.textContent = translate(help);
                 section.append(heading, description);
-                if (suggestionIds) {
-                    this.addParameterGroup(panel, section, 'Global', ids, displayNames);
-                    this.addParameterGroup(panel, section, 'Suggestions Only', suggestionIds, displayNames);
-                }
-                else {
-                    this.addParameterControls(panel, section, ids, displayNames);
-                }
+                this.addParameterControls(panel, section, ids, displayNames);
                 panel.append(section);
             }
         }
         this.buildEditControls(panel.querySelector('.pp-section'));
-    }
-
-    addParameterGroup(panel, section, title, ids, displayNames) {
-        let group = document.createElement('fieldset');
-        let legend = document.createElement('legend');
-        legend.textContent = translate(title);
-        group.append(legend);
-        this.addParameterControls(panel, group, ids, displayNames);
-        section.append(group);
     }
 
     addParameterControls(panel, container, ids, displayNames) {
@@ -428,7 +411,7 @@ class PromptEditor {
         }
         this.editAutoApply.disabled = !!this.promptEdit;
         this.editSubPrompts.disabled = !!this.promptEdit || this.describingImage;
-        let ready = this.describingImage ? this.reference.image || this.useImages?.checked : this.editInstruction.value.trim();
+        let ready = this.describingImage ? this.reference.image : this.editInstruction.value.trim();
         this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
@@ -521,12 +504,12 @@ class PromptEditor {
             return;
         }
         let reference = edit.selection ? this.review.reference : this.reference;
+        input.ppuseimages = !!reference.image;
         if (reference.image) {
-            input.ppuseimages = true;
-            input.promptimages = [reference.image.data, ...(input.promptimages || [])];
+            input.promptimages = [reference.image.data];
         }
         let describing = !edit.selection && this.describingImage;
-        if (describing && !input.promptimages?.length && !input.initimage && !input.videoendimage) {
+        if (describing && !reference.image) {
             this.reportEditError('Image-to-Text requires a reference image.');
             return;
         }
@@ -762,9 +745,6 @@ class PromptEditor {
                 }
             }
         }
-        if (input.ppuseimages === true) {
-            this.addImageContext(input);
-        }
         return input;
     }
 
@@ -792,6 +772,9 @@ class PromptEditor {
         let input = this.predictionInput(error => this.fail(error));
         if (!input) {
             return;
+        }
+        if (input.ppuseimages === true) {
+            this.addImageContext(input);
         }
         input.context = context;
         input.selected = '';
