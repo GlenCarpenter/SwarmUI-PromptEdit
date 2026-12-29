@@ -16,9 +16,15 @@ By default, only the global prompt is analyzed. Enable **Process Sub-Prompts** h
 
 **Alt+click** a highlight to place the cursor without opening a dialog. Hover over a chip to emphasize its phrase, or hover over a phrase to find its chip. This also works in the **Original** pane of Edit Segments.
 
+## Filter chips
+
+The card and **Edit Segments** dialog have independent filters. Choose one or more **Categories** to show phrases in any of those categories. Leave all unchecked to show every category. **Search segments** matches any part of a phrase, ignoring case. For example, search `light` to find both `sunlight` and `streetlights`. **Reset** clears both filters.
+
+Filtering only changes the chip list. It never edits the prompt, changes the model's context, or clears selections. Clicking a category in the color legend toggles **only visible matches**. **Delete Selected** still deletes all selected chips, including hidden ones. The button reports how many are hidden; reset the filters to review them first.
+
 ## Quick Delete
 
-Click chips on the card or click a category in the legend to select all its phrases. Selected chips darken and gain a white border. A red strikethrough previews the deletion in the positive prompt without changing its text. Click again to deselect.
+Click chips on the card or click a category in the legend to select all its visible phrases. Selected chips darken and gain a white border. A red strikethrough previews the deletion in the positive prompt without changing its text. Click again to deselect.
 
 **Delete Selected** asks the model to smooth the wording in each affected Swarm section while keeping other details intact. One **Undo** restores the prompt and highlights.
 
@@ -27,7 +33,7 @@ Enable **Re-segment after Quick Delete** to refresh highlights after a successfu
 ## Rewrite several segments
 
 1. Click **Edit Segments**. All chips start active. Unlike the card, clicking a chip here toggles whether the phrase is included in the rewrite.
-2. Click individual chips or a whole category in the legend to omit phrases. They remain visible with a strikethrough on the chips and in **Original**. Click again to restore them. Inactive phrases and their labels are excluded from the model's input.
+2. Click individual chips or a category in the legend to omit visible phrases. They appear with a strikethrough on the chips and in **Original**. Click again to restore them. Inactive phrases and their labels are excluded from the model's input.
 3. Enter an instruction such as `Organize the prompt into Markdown headings by category.` If you excluded phrases, you can leave instructions blank to smooth the remaining wording.
 4. Click **Rewrite Segments** to preview. **Regenerate** keeps the exclusions. You can [edit the proposal or compare versions](edit-prompt.md#refine-and-compare-proposals). Changing exclusions resets those versions. **Cancel** discards the draft. **Accept** applies the combined result in one undo step and clears highlights.
 

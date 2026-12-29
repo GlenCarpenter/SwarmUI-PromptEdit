@@ -6,10 +6,16 @@ Use **Edit Selection** when the rest of the prompt should stay exactly as writte
 
 1. Select text in the positive prompt. For example, select `at noon` in `A lighthouse at noon, watercolor`. Keep the selection outside Swarm tags. Selections inside or across tags are skipped.
 2. Click **Edit Selection** above the prompt. If you've already segmented it, you can instead click a highlighted phrase or the pencil on its chip.
-3. Enter an instruction such as `Change the time to dusk.`, then click **Edit Selection** or press **Alt+Enter**.
+3. To replace the text yourself, choose [Edit Original](#edit-original-without-inference). For a model rewrite, enter an instruction such as `Change the time to dusk.`, then click **Edit Selection** or press **Alt+Enter**.
 4. Compare the original and proposed wording. **Regenerate** retries with the same instructions, or you can revise them and submit again. [Edit the proposal or browse earlier versions](edit-prompt.md#refine-and-compare-proposals) before choosing **Accept** to replace only the selected text. **Cancel** or **Escape** leaves the prompt unchanged.
 
 The model receives the selected text, not the surrounding prompt. Supply any necessary context in the instructions. This tool uses **Edit System Prompt** and always requires review, even when automatic application is on. The dialog remembers its own last instructions separately from **Edit Segments**.
+
+## Edit Original without inference
+
+Click **Edit Original** beside **Original**. The **Proposed** text box starts with the exact selection. Type your replacement, then click **Preview** to compare it or **Accept** to apply it directly. No instructions or text model request are needed. **Cancel** leaves the prompt untouched.
+
+The replacement must be nonempty and cannot contain Swarm tags. **Undo** restores the previous wording. If [Generate image after edit](options.md#generate-image-after-edit) is on, accepting a manual replacement still starts image generation.
 
 ## If the model returns the original selection
 

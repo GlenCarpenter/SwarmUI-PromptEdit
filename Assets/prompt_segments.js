@@ -1,3 +1,82 @@
+class SegmentFilter {
+    constructor(list, categories, onChange) {
+        this.list = list;
+        this.bar = createDiv(null, 'pp-segment-filter');
+        this.bar.hidden = true;
+        this.bar.innerHTML = `
+            <input type="search" class="auto-text" placeholder="Search segments" aria-label="Search segments">
+            <details><summary>Categories</summary><div></div></details>
+            <button type="button" class="basic-button" disabled>Reset</button>
+            <small aria-live="polite"></small>`;
+        list.before(this.bar);
+        this.search = this.bar.querySelector('input');
+        this.menu = this.bar.querySelector('details');
+        this.reset = this.bar.querySelector('button');
+        this.count = this.bar.querySelector('small');
+        for (let category of categories.keys()) {
+            let label = document.createElement('label');
+            let box = document.createElement('input');
+            box.type = 'checkbox';
+            box.value = category;
+            label.append(box, translate(category));
+            this.menu.querySelector('div').append(label);
+        }
+        let refresh = () => {
+            this.apply();
+            onChange();
+        };
+        this.search.oninput = refresh;
+        this.menu.onchange = refresh;
+        document.addEventListener('pointerdown', e => {
+            if (this.menu.open && !this.menu.contains(e.target)) {
+                this.menu.open = false;
+            }
+        });
+        this.reset.onclick = () => {
+            this.clear();
+            refresh();
+        };
+        this.menu.onkeydown = e => {
+            if (e.key === 'Escape' && this.menu.open) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.menu.open = false;
+                this.menu.querySelector('summary').focus();
+            }
+        };
+    }
+
+    clear() {
+        this.search.value = '';
+        this.menu.open = false;
+        for (let box of this.menu.querySelectorAll('input')) {
+            box.checked = false;
+        }
+        this.bar.hidden = true;
+    }
+
+    apply() {
+        let query = this.search.value.toLowerCase();
+        let categories = new Set([...this.menu.querySelectorAll(':checked')].map(box => box.value));
+        this.menu.querySelector('summary').textContent = categories.size ? `Categories (${categories.size})` : 'Categories';
+        this.reset.disabled = !query && !categories.size;
+        let count = 0;
+        for (let row of this.list.children) {
+            row.hidden = (categories.size > 0 && !categories.has(row.dataset.category)) || !row.firstElementChild.textContent.toLowerCase().includes(query);
+            if (!row.hidden) {
+                count++;
+            }
+        }
+        this.bar.hidden = !this.list.childElementCount;
+        this.count.textContent = this.reset.disabled ? '' : count ? `${count} of ${this.list.childElementCount}` : 'No matches';
+        this.list.scrollTop = 0;
+    }
+
+    visible(ranges) {
+        return ranges.filter((_, index) => !this.list.children[index].hidden);
+    }
+}
+
 /** Semantic ranges belong to one exact textarea value, never to the generated image parameters. */
 class PromptSegmentation {
     constructor(editor) {
@@ -45,9 +124,13 @@ class PromptSegmentation {
         this.promptContainer = this.card.querySelector('.pp-segmentation-prompt');
         this.status = this.card.querySelector('[role=status]');
         this.list = this.card.querySelector('.pp-segment-list');
+        this.filter = new SegmentFilter(this.list, this.categories, () => {
+            this.hover(null);
+            this.update();
+        });
         this.key = this.card.querySelector('.pp-segment-key');
         this.buildKey(this.key, 'Select or deselect for deletion', (category, pressed) => {
-            for (let range of this.ranges) {
+            for (let range of this.filter.visible(this.ranges)) {
                 if (range.category === category) {
                     range.button.ariaPressed = String(pressed);
                 }
@@ -180,6 +263,7 @@ class PromptSegmentation {
         this.layer.hidden = true;
         this.layer.replaceChildren();
         this.list.replaceChildren();
+        this.filter.clear();
         this.status.textContent = message;
         this.update();
     }
@@ -196,12 +280,15 @@ class PromptSegmentation {
         this.run.disabled = !!this.job || !!this.editor.promptEdit || num_waiting_gens > 0;
         setPromptEditBusy(this.status, !!this.job || !!this.editor.promptEdit?.quickDelete);
         this.edit.disabled = this.run.disabled || !this.ranges.length;
-        PromptSegmentation.updateKey(this.key, this.ranges, range => range.button.ariaPressed === 'true', this.edit.disabled);
-        let count = 0;
+        PromptSegmentation.updateKey(this.key, this.filter.visible(this.ranges), range => range.button.ariaPressed === 'true', this.edit.disabled);
+        let count = 0, hidden = 0;
         for (let { button, pencil, mark } of this.ranges) {
             mark.classList.toggle('pp-omitted', button.ariaPressed === 'true');
             if (button.ariaPressed === 'true') {
                 count++;
+                if (button.parentElement.hidden) {
+                    hidden++;
+                }
             }
             if (button.disabled !== this.edit.disabled) {
                 button.disabled = pencil.disabled = this.edit.disabled;
@@ -210,6 +297,9 @@ class PromptSegmentation {
         this.deleteSelected.hidden = !this.ranges.length;
         this.deleteSelected.disabled = this.edit.disabled || !count;
         let label = count ? `Delete Selected (${count})` : 'Delete Selected';
+        if (hidden) {
+            label += ` · ${hidden} hidden`;
+        }
         if (this.deleteSelected.textContent !== label) {
             this.deleteSelected.textContent = label;
         }
@@ -316,6 +406,7 @@ class PromptSegmentation {
             this.ranges.push(range);
             pencil.onclick = () => this.open(range);
             let row = createDiv(null, 'pp-segment-chip pp-segment-row');
+            row.dataset.category = category;
             row.onpointerenter = () => this.hover(range);
             row.onpointerleave = () => this.hover(null);
             row.style.backgroundColor = color;
@@ -329,6 +420,7 @@ class PromptSegmentation {
         }
         this.layer.append(this.original.slice(cursor));
         this.layer.hidden = false;
+        this.filter.apply();
         this.list.scrollTop = scrollTop;
         this.status.textContent = `Segments: ${this.ranges.length}`;
         this.update();

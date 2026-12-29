@@ -95,7 +95,12 @@ class PromptEditReview {
                 </label>
                 <div id="pp_selection_reference" class="pp-reference" hidden></div>
                 <div class="pp-diff">
-                    <section><h6>− Original</h6><div id="pp_edit_original"></div></section>
+                    <section>
+                        <h6>− Original
+                            <button type="button" class="basic-button" id="pp_edit_original_button" hidden>Edit Original</button>
+                        </h6>
+                        <div id="pp_edit_original"></div>
+                    </section>
                     <section>
                         <h6>+ Proposed
                             <span class="pp-candidates" hidden>
@@ -128,9 +133,10 @@ class PromptEditReview {
         this.segmentList = dialog.querySelector('#pp_review_segments ul');
         this.key = createDiv(null, 'pp-segment-key');
         this.segmentList.before(this.key);
+        this.filter = new SegmentFilter(this.segmentList, editor.segmentation.categories, () => this.updateKey(editor.promptEdit));
         editor.segmentation.buildKey(this.key, 'Exclude or restore category', (category, excluded) => {
             let edit = editor.promptEdit;
-            for (let segment of edit.segments) {
+            for (let segment of this.filter.visible(edit.segments)) {
                 if (segment.category === category) {
                     segment.removed = excluded;
                 }
@@ -142,6 +148,7 @@ class PromptEditReview {
         this.submit = dialog.querySelector('#pp_review_submit');
         this.accept = dialog.querySelector('#pp_edit_apply');
         this.proposal = dialog.querySelector('#pp_proposal');
+        this.editOriginal = dialog.querySelector('#pp_edit_original_button');
         this.editProposal = dialog.querySelector('#pp_edit_proposal');
         this.navigation = dialog.querySelector('.pp-candidates');
         this.previous = dialog.querySelector('#pp_previous');
@@ -150,17 +157,28 @@ class PromptEditReview {
         this.next.onclick = () => this.choose(editor.promptEdit, this.index + 1);
         this.candidates = [];
         this.index = 0;
+        this.editOriginal.onclick = () => {
+            let edit = editor.promptEdit;
+            this.beforeManual = this.index;
+            edit.completion = this.original.textContent;
+            this.addCandidate(edit, true);
+            this.openProposal(edit.completion);
+            this.accept.disabled = this.submit.disabled = this.previous.disabled = true;
+            this.editProposal.textContent = 'Discard changes';
+            this.status.textContent = 'Edit the proposed text directly. No model request is needed.';
+        };
         this.editProposal.onclick = () => {
             let edit = editor.promptEdit;
             if (!this.proposal.hidden) {
+                if (this.accept.disabled && edit.completion === this.original.textContent) {
+                    this.candidates.pop();
+                    this.index = this.beforeManual;
+                    edit.completion = this.candidates[this.index]?.text ?? null;
+                }
                 this.render(edit);
                 return;
             }
-            this.result.hidden = true;
-            this.proposal.hidden = false;
-            this.proposal.defaultValue = this.proposal.value = edit.completion;
-            this.editProposal.textContent = 'Preview';
-            this.proposal.focus();
+            this.openProposal(edit.completion);
         };
         this.proposal.oninput = () => {
             let edit = editor.promptEdit;
@@ -221,13 +239,26 @@ class PromptEditReview {
         this.render(edit);
     }
 
+    updateKey(edit) {
+        PromptSegmentation.updateKey(this.key, this.filter.visible(edit.segments), segment => segment.removed, !!(edit.pending || edit.running));
+    }
+
     canSubmit(edit) {
         let needsInstructions = (edit.selection || edit.segments) && !edit.segments?.some(s => s.removed);
         return !this.reference.reader && (!needsInstructions || this.instruction.value.trim().length > 0);
     }
 
-    addCandidate(edit) {
-        this.candidates.push({ text: edit.completion, allowEmpty: edit.completion === '' });
+    openProposal(text) {
+        this.editOriginal.hidden = true;
+        this.result.hidden = true;
+        this.proposal.hidden = false;
+        this.proposal.defaultValue = this.proposal.value = text;
+        this.editProposal.textContent = 'Preview';
+        this.proposal.focus();
+    }
+
+    addCandidate(edit, manual = false) {
+        this.candidates.push({ text: edit.completion, allowEmpty: edit.completion === '', manual });
         this.choose(edit, this.candidates.length - 1);
     }
 
@@ -246,6 +277,7 @@ class PromptEditReview {
 
     addChip(edit, segment) {
         let item = document.createElement('li');
+        item.dataset.category = segment.category;
         let chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'pp-segment-chip';
@@ -319,12 +351,14 @@ class PromptEditReview {
         this.reference.container.hidden = !selection;
         this.reference.drop.disabled = this.reference.remove.disabled = busy;
         let retrySelection = selection && !busy && !ready && message;
-        this.submit.textContent = retrySelection ? 'Try Again' : ready || !interactive ? 'Regenerate' : edit.segments ? 'Rewrite Segments' : 'Edit Selection';
+        this.submit.textContent = retrySelection ? 'Try Again' : !interactive || (ready && !this.candidates[this.index].manual)
+            ? 'Regenerate' : edit.segments ? 'Rewrite Segments' : 'Edit Selection';
         setPromptEditBusy(this.status, busy);
         this.submit.disabled = busy || !this.canSubmit(edit);
         this.accept.hidden = this.result.hidden = !ready;
         this.accept.disabled = false;
         this.proposal.hidden = true;
+        this.editOriginal.hidden = !selection || busy || !!this.reference.reader;
         this.editProposal.hidden = !ready;
         this.editProposal.textContent = 'Edit';
         if (!ready) {
@@ -351,11 +385,12 @@ class PromptEditReview {
             for (let segment of edit.segments || []) {
                 this.addChip(edit, segment);
             }
+            this.filter.apply();
             this.dialog.showModal();
             this.segmentList.scrollTop = 0;
         }
         if (edit.segments) {
-            PromptSegmentation.updateKey(this.key, edit.segments, segment => segment.removed, busy);
+            this.updateKey(edit);
             for (let [index, item] of [...this.segmentList.children].entries()) {
                 let chip = item.firstElementChild;
                 chip.disabled = busy;
@@ -384,6 +419,7 @@ class PromptEditReview {
         this.index = 0;
         this.proposal.defaultValue = this.proposal.value = '';
         this.reference.set();
+        this.filter.clear();
         this.segmentList.replaceChildren();
         this.dialog.close();
         this.instruction.value = this.original.textContent = this.result.textContent = '';

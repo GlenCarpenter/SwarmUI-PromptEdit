@@ -1014,6 +1014,24 @@ async function run() {
     segmentEdit.reply({ completion: 'A kitten' });
     apply.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.textContent === box.value, 'keep highlights aligned after replacing a segment');
+    segmentCard.querySelector('.pp-segment-edit').click();
+    const editOriginal = review.querySelector('#pp_edit_original_button');
+    editOriginal.click();
+    check(!proposal.hidden && proposal.value === 'A kitten' && apply.disabled && !requests.length,
+        'Edit Original starts a local draft and prevents applying an unchanged selection');
+    editProposal.click();
+    check(apply.hidden && !editOriginal.hidden && !requests.length, 'discard an untouched draft without creating a candidate');
+    editOriginal.click();
+    proposal.value = 'A playful cat';
+    triggerChangeFor(proposal);
+    editProposal.click();
+    check(oldText.textContent === 'A kitten' && edited.textContent === 'A playful cat' && !apply.disabled && !requests.length,
+        'preview a manual selection replacement without inference');
+    apply.click();
+    check(box.value === scene.replace('A dog', 'A playful cat') && layer.textContent === box.value && !requests.length,
+        'apply local replacement without changing tags or losing highlights');
+    undo.click();
+    check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3, 'undo a direct selection edit');
     const deleteSelected = segmentCard.querySelector('#pp_delete_selected');
     const chips = segmentCard.querySelectorAll('.pp-segment-phrase');
     check(chips.length === 3 && deleteSelected.disabled && !segmentCard.querySelector('.pp-segment-row input, .pp-segment-delete'),
@@ -1030,6 +1048,17 @@ async function run() {
     chips[0].click();
     check(chips[0].ariaPressed === 'false' && deleteSelected.disabled, 'click again to deselect');
     chips[2].click();
+    const cardFilters = segmentCard.querySelector('.pp-segment-filter');
+    const cardSearch = cardFilters.querySelector('input[type=search]');
+    cardFilters.querySelector('[value="Character"]').click();
+    cardFilters.querySelector('[value="Action"]').click();
+    check(!chips[0].parentElement.hidden && !chips[1].parentElement.hidden && chips[2].parentElement.hidden
+        && deleteSelected.textContent.includes('1 hidden'), 'combine categories and retain hidden Quick Delete selections');
+    cardSearch.value = 'UN';
+    triggerChangeFor(cardSearch);
+    check(chips[0].parentElement.hidden && !chips[1].parentElement.hidden && chips[2].parentElement.hidden
+        && segmentCard.querySelector('.pp-category[data-category="Lighting"]').disabled,
+        'combine case-insensitive substring search with the category filter and limit the legend');
     chips[1].click();
     check(deleteSelected.textContent.includes('(2)') && !requests.length, 'selecting chips only updates the selected count');
     deleteSelected.click();
@@ -1207,8 +1236,28 @@ async function run() {
         'toggle all same-category ranges including repeated phrases');
     characterKey.click();
     check(!layer.querySelector('.pp-omitted') && deleteSelected.disabled, 'clear deletion preview by category');
+    cardSearch.value = 'og d';
+    triggerChangeFor(cardSearch);
+    characterKey.click();
+    check(layer.querySelectorAll('.pp-omitted').length === 1 && layer.lastElementChild.classList.contains('pp-omitted'),
+        'card legend targets visible phrases only');
+    characterKey.click();
     editSegments.click();
     const modalKey = review.querySelector('[data-category="Character"]');
+    const modalFilters = review.querySelector('.pp-segment-filter');
+    const modalSearch = modalFilters.querySelector('input[type=search]');
+    check(referenceList.querySelectorAll('li:not([hidden])').length === 100, 'modal filters are independent of card filters');
+    modalSearch.value = 'missing';
+    triggerChangeFor(modalSearch);
+    check(modalKey.disabled && modalFilters.textContent.includes('No matches'), 'zero matches disable the modal category action');
+    modalSearch.value = 'OG D';
+    triggerChangeFor(modalSearch);
+    modalKey.click();
+    check(oldText.querySelectorAll('.pp-omitted').length === 1 && referenceList.lastElementChild.firstElementChild.ariaPressed === 'false',
+        'modal legend excludes only the visible substring match');
+    modalFilters.querySelector('button').click();
+    check(referenceList.querySelectorAll('li:not([hidden])').length === 100 && modalKey.ariaPressed === 'mixed',
+        'reset filters without changing exclusions');
     modalKey.click();
     check(oldText.querySelectorAll('.pp-omitted').length === 100 && !layer.querySelector('.pp-omitted'),
         'modal category exclusions are independent of card selection');
@@ -1223,6 +1272,7 @@ async function run() {
     referenceList.firstElementChild.querySelector('button').click();
     check(apply.hidden && edited.hidden && !reviewSubmit.disabled, 'further chip removals invalidate the proposed rewrite');
     reviewCancel.click();
+    cardFilters.querySelector('button').click();
     phraseList.querySelector('.pp-segment-edit').click();
     check(referenceList.parentElement.hidden && !referenceList.children.length, 'hide segment references in individual selection edits');
     reviewCancel.click();

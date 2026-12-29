@@ -162,6 +162,53 @@
     margin-right: 0.35em;
     border-radius: 50%;
 }
+.pp-segment-filter {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    position: relative;
+}
+.pp-segment-filter[hidden], .pp-segment-row[hidden] {
+    display: none;
+}
+.pp-segment-filter input[type="search"] {
+    flex: 1 1 8rem;
+    width: 0;
+    min-width: 0;
+}
+.pp-segment-filter summary {
+    cursor: pointer;
+    padding-block: 0.25rem;
+}
+.pp-segment-filter details > div {
+    position: absolute;
+    inset-inline-end: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(100%, 21rem);
+    max-height: 12rem;
+    overflow: auto;
+    padding: 0.5rem;
+    box-sizing: border-box;
+    background: var(--background, Canvas);
+    border: 1px solid var(--light-border, gray);
+    border-radius: 0.4rem;
+}
+.pp-segment-filter label {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem;
+    cursor: pointer;
+}
+.pp-segment-filter small {
+    align-self: center;
+}
+#pp_review_segments .pp-segment-filter {
+    margin-top: 0.45rem;
+}
 .pp-segment-list, #pp_review_segments ul {
     display: flex;
     flex-wrap: wrap;
@@ -463,7 +510,7 @@ button.pp-segment-chip, .pp-segment-phrase {
     align-items: center;
     gap: 0.35rem;
 }
-#pp_edit_proposal {
+#pp_edit_proposal, #pp_edit_original_button {
     margin-inline-start: auto;
 }
 #pp_proposal {
