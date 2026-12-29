@@ -343,12 +343,11 @@ class PromptEditor {
             ['pedautomaticallyapplyedits', this.editAutoApply],
             ['pedsegmentationprocesssubprompts', this.segmentation.include],
             ['pedresegmentafterquickdelete', this.segmentation.resegmentAfterDelete],
-            ['pedsegmentationsystemprompt', this.segmentation.instructions],
             ['pededitselectioninstructions', null],
             ['pededitsegmentsinstructions', null]
         ]);
         // Do not include unrelated drafts or dialog instructions in prediction requests.
-        this.settings = params.filter(param => !cards.has(param.id));
+        this.settings = params.filter(param => !cards.has(param.id) && param.id != 'pedsegmentationsystemprompt');
         for (let [id, field] of cards) {
             let native = getRequiredElementById(`input_${id}`);
             native.closest('.auto-input').hidden = true;
@@ -356,9 +355,6 @@ class PromptEditor {
                 continue;
             }
             let property = field.type == 'checkbox' ? 'checked' : 'value';
-            if (field === this.segmentation.instructions) {
-                field.defaultValue = params.find(param => param.id == id).default;
-            }
             field[property] = native[property];
             let sync = (from, to) => {
                 if (from[property] !== to[property]) {
@@ -376,6 +372,7 @@ class PromptEditor {
         if (!panel.querySelector('.pp-section')) {
             let displayNames = {
                 pedsuggestionspreset: 'Suggestion Preset',
+                pedsegmentationsystemprompt: 'Segmentation System Prompt',
                 pedsuggestionssystemprompt: 'Suggestions System Prompt',
                 pedsuggestionsadditionalinstructions: 'Additional Instructions',
                 pedsuggestionsmaxtokens: 'Max Tokens',
@@ -396,6 +393,10 @@ class PromptEditor {
                 let heading = document.createElement('h6');
                 heading.textContent = translate(title);
                 if (title == 'Suggestions') {
+                    this.segmentation.promptContainer.replaceChildren();
+                    this.addParameterControls(panel, this.segmentation.promptContainer, ['pedsegmentationsystemprompt'], displayNames);
+                    this.segmentation.systemPrompt = this.segmentation.promptContainer.querySelector('select');
+                    this.segmentation.systemPrompt.addEventListener('change', () => this.segmentation.clear());
                     panel.append(this.segmentation.card);
                     let toggle = createSpan(null, 'form-check form-switch');
                     toggle.append(this.suggestions);
@@ -633,7 +634,7 @@ class PromptEditor {
                 this.segmentation.start(true);
             }
             else {
-                this.segmentation.status.textContent = 'Quick Delete applied. Use Undo to restore the phrase.';
+                this.segmentation.status.textContent = 'Quick Delete applied. Use Undo to restore the original prompt.';
             }
         }
     }
@@ -776,7 +777,7 @@ class PromptEditor {
         edit.pending = false;
         edit.running = true;
         this.busy = true;
-        this.editStatus.textContent = edit.quickDelete ? 'Removing phrase and smoothing the section...'
+        this.editStatus.textContent = edit.quickDelete ? `Removing ${edit.segments.length === 1 ? 'one phrase' : `${edit.segments.length} phrases`} and cleaning up...`
             : edit.segments ? 'Rewriting segments...' : edit.selection ? 'Editing selection...'
             : describing ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
         if (edit.quickDelete) {

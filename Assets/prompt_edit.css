@@ -4,7 +4,7 @@
     flex: 1;
     min-width: 0;
 }
-#pp_preset_edit, #pp_prompt_edit, #pp_edit_prompt_edit {
+#pp_preset_edit, #pp_prompt_edit, #pp_edit_prompt_edit, #pp_segmentation_prompt_edit {
     margin-left: 0.3rem;
 }
 .pp-system-prompt-modal .modal-dialog {
@@ -136,14 +136,31 @@
     grid-auto-rows: max-content;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
+    padding-inline-end: 0.75rem;
     max-height: 16rem;
     overflow: auto;
 }
+.pp-segment-header {
+    justify-content: space-between;
+    padding-inline-end: 0.75rem;
+}
+.pp-segment-header button {
+    margin-inline-start: auto;
+}
 .pp-segment-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 0.25rem;
+}
+.pp-segment-row input[type=checkbox] {
+    width: 1rem;
+    height: 1rem;
+    margin: 0.25rem;
+    cursor: pointer;
+}
+.pp-segment-row input:disabled {
+    cursor: not-allowed;
 }
 .pp-segment-delete {
     display: grid;
@@ -196,10 +213,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-#pp_segmentation textarea {
-    width: 100%;
-    box-sizing: border-box;
 }
 .prompt-predict-tail {
     visibility: visible;

@@ -37,6 +37,11 @@ public class PromptEditExtension : Extension
 
     private const string DefaultPrompt = "Continue the unfinished image prompt in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
     private const string DefaultEditPrompt = "### Handling edit requests\n" + EditRequestRules;
+    private const string DefaultSegmentationPrompt =
+        "Split this image prompt into meaningful phrases that can be edited independently. "
+        + "Keep modifiers with their subjects. Separate physical appearance, clothing, actions and surroundings. "
+        + "Classify camera angle and framing as Composition, artistic medium as Style and props as Objects. "
+        + "Use only these categories: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Other. Skip punctuation and connectors between phrases.";
     private const string EditRequestRules =
         "When the user asks for an edit (e.g., \u201creplace X with Y,\u201d \u201cchange the location to\u2026,\u201d \u201cmake her wear\u2026,\u201d \u201cswap the characters,\u201d \u201cchange the color of\u2026\u201d):\n\n"
         + "- Treat the edit instruction as authoritative. Apply the requested changes fully, even if they conflict with earlier descriptions or the original story.\n"
@@ -57,7 +62,7 @@ public class PromptEditExtension : Extension
     private readonly ConcurrentDictionary<string, bool> encoderTypes = new();
 
     /// <summary>Encoder selection and prediction instructions.</summary>
-    private T2IRegisteredParam<string> model, encoderType, systemPrompt, editSystemPrompt, additionalInstructions, preset;
+    private T2IRegisteredParam<string> model, encoderType, systemPrompt, editSystemPrompt, segmentationSystemPrompt, additionalInstructions, preset;
 
     /// <summary>Sampling limits. Output is measured in tokens.</summary>
     private T2IRegisteredParam<int> topK, maxTokens;
@@ -121,12 +126,9 @@ public class PromptEditExtension : Extension
         Register<string>(new("[PED] Edit Segments Instructions", "Last instructions used in the Edit Segments dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
         Register<bool>(new("[PED] Segmentation Process Sub-Prompts", "Include Swarm sub-prompts when highlighting phrases.", "false"));
         Register<bool>(new("[PED] Re-segment After Quick Delete", "Refresh highlights after Quick Delete with an extra model pass.", "false"));
-        Register<string>(new("[PED] Segmentation System Prompt", "Instructions for grouping and categorizing highlighted phrases.",
-            "Split this image prompt into meaningful phrases that can be edited independently. "
-            + "Keep modifiers with their subjects. Separate physical appearance, clothing, actions and surroundings. "
-            + "Classify camera angle and framing as Composition, artistic medium as Style and props as Objects. "
-            + "Use only these categories: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Other. Skip punctuation and connectors between phrases.",
-            ViewType: ParamViewType.BIG));
+        segmentationSystemPrompt = Register<string>(new("[PED] Segmentation System Prompt", "Choose how to group and categorize highlighted phrases. Use Edit to manage saved prompts or None to omit the system message.",
+            "Default", GetValues: session => ["None", .. PromptsFor(session?.User, segmenting: true).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
+            ValidateValues: false));
         Register<bool>(new("[PED] Enable Suggestions", "Show inline completions as you type in the positive prompt.", "false"));
         useImages = Register<bool>(new("[PED] Suggestions Use Images",
             "Send attached prompt images, Init Image and Video End Image with inline suggestions only. Requires a vision-capable model. Manual edits use only their reference dropzone.", "false"));
@@ -173,7 +175,7 @@ public class PromptEditExtension : Extension
             }
             entries[name] = previous;
         }
-        if (key is "system_prompts" or "edit_system_prompts")
+        if (key is "system_prompts" or "edit_system_prompts" or "segmentation_system_prompts")
         {
             PreserveCustom("Default");
         }
@@ -184,11 +186,14 @@ public class PromptEditExtension : Extension
         return entries;
     }
 
-    private static JObject PromptsFor(User user, bool editing = false)
+    private static string PromptLibrary(bool editing, bool segmenting) =>
+        segmenting ? "segmentation_system_prompts" : editing ? "edit_system_prompts" : "system_prompts";
+
+    private static JObject PromptsFor(User user, bool editing = false, bool segmenting = false)
     {
-        JObject prompts = ReadLibrary(user, editing ? "edit_system_prompts" : "system_prompts");
-        prompts["Default"] = editing ? DefaultEditPrompt : DefaultPrompt;
-        if (editing)
+        JObject prompts = ReadLibrary(user, PromptLibrary(editing, segmenting));
+        prompts["Default"] = segmenting ? DefaultSegmentationPrompt : editing ? DefaultEditPrompt : DefaultPrompt;
+        if (editing && !segmenting)
         {
             prompts[ImageToText] = ImageToTextPrompt;
         }
@@ -196,14 +201,15 @@ public class PromptEditExtension : Extension
     }
 
     public static Task<JObject> PromptPredictListSystemPrompts(Session session,
-        [API.APIParameter("Use the separate instruction-driven editing prompt library.")] bool editing = false)
+        [API.APIParameter("Use the separate instruction-driven editing prompt library.")] bool editing = false,
+        [API.APIParameter("Use the segmentation prompt library.")] bool segmenting = false)
     {
-        return Task.FromResult(new JObject { ["prompts"] = PromptsFor(session.User, editing) });
+        return Task.FromResult(new JObject { ["prompts"] = PromptsFor(session.User, editing, segmenting) });
     }
 
     private static Task<JObject> UpdateLibrary(Session session, string key, string name, JToken value, string oldName = "")
     {
-        if ((key is "system_prompts" or "edit_system_prompts" && (name == "Default" || oldName == "Default"))
+        if ((key != "presets" && (name == "Default" || oldName == "Default"))
             || (key == "edit_system_prompts" && (name == ImageToText || oldName == ImageToText)))
         {
             return Task.FromResult(new JObject { ["error"] = "Built-in prompts are read-only. Edit a copy and save it under a different name." });
@@ -228,7 +234,8 @@ public class PromptEditExtension : Extension
                 entries[name] = value;
             }
             session.User.SaveGenericData("PromptPredict", key, entries.ToString(Newtonsoft.Json.Formatting.None));
-            return key == "presets" ? PromptPredictListPresets(session) : PromptPredictListSystemPrompts(session, editing: key == "edit_system_prompts");
+            return key == "presets" ? PromptPredictListPresets(session)
+                : PromptPredictListSystemPrompts(session, editing: key == "edit_system_prompts", segmenting: key == "segmentation_system_prompts");
         }
     }
 
@@ -236,7 +243,8 @@ public class PromptEditExtension : Extension
         [API.APIParameter("System prompt name.")] string name,
         [API.APIParameter("System prompt instructions.")] string text,
         [API.APIParameter("Original name when renaming.")] string oldName = "",
-        [API.APIParameter("Save to the separate instruction-driven editing prompt library.")] bool editing = false)
+        [API.APIParameter("Save to the separate instruction-driven editing prompt library.")] bool editing = false,
+        [API.APIParameter("Save to the segmentation prompt library.")] bool segmenting = false)
     {
         name = name.Trim();
         if (name.Length == 0 || name.Equals("None", StringComparison.OrdinalIgnoreCase) || name.Contains("///") || name.Any(char.IsControl))
@@ -247,14 +255,15 @@ public class PromptEditExtension : Extension
         {
             return Task.FromResult(new JObject { ["error"] = "Enter a system prompt of 1 to 8192 characters." });
         }
-        return UpdateLibrary(session, editing ? "edit_system_prompts" : "system_prompts", name, text, oldName);
+        return UpdateLibrary(session, PromptLibrary(editing, segmenting), name, text, oldName);
     }
 
     public static Task<JObject> PromptPredictDeleteSystemPrompt(Session session,
         [API.APIParameter("Custom system prompt to delete.")] string name,
-        [API.APIParameter("Delete from the separate instruction-driven editing prompt library.")] bool editing = false)
+        [API.APIParameter("Delete from the separate instruction-driven editing prompt library.")] bool editing = false,
+        [API.APIParameter("Delete from the segmentation prompt library.")] bool segmenting = false)
     {
-        return UpdateLibrary(session, editing ? "edit_system_prompts" : "system_prompts", name, null);
+        return UpdateLibrary(session, PromptLibrary(editing, segmenting), name, null);
     }
 
     private static JObject SamplingPreset(int tokens, double temp, double probability) => new()
@@ -405,26 +414,25 @@ public class PromptEditExtension : Extension
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
         [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses pededitsystemprompt and an 8192-token budget.")] string editInstruction = "",
         [API.APIParameter("Include Swarm sub-prompts in an edit or segmentation.")] bool processSubPrompts = false,
-        [API.APIParameter("Nonempty system prompt requests text-only semantic segmentation instead of completion. Returns UTF-16 ranges with exclusive ends.")] string segmentationPrompt = "")
+        [API.APIParameter("Request text-only segmentation using the selected pedsegmentationsystemprompt name. Returns UTF-16 ranges with exclusive ends.")] bool segmenting = false)
     {
         if (raw.TryGetValue("editsegments", out JToken ranges))
         {
             if (ranges is not JArray { Count: > 0 } segments || string.IsNullOrWhiteSpace(context) || context.Length > 8192
                 || string.IsNullOrWhiteSpace(editInstruction) || editInstruction.Length > 8192 || selected != "" || after != ""
-                || !string.IsNullOrEmpty(segmentationPrompt))
+                || segmenting)
             {
                 return Task.FromResult(new JObject { ["error"] = "Provide the segmented prompt, its highlights and edit instructions (up to 8192 characters each)." });
             }
             return EditSections(context, true, (text, labels) => Complete(session, text, raw, "", "", editInstruction, editSegments: labels), segments);
         }
-        if (!string.IsNullOrEmpty(segmentationPrompt))
+        if (segmenting)
         {
-            if (string.IsNullOrWhiteSpace(segmentationPrompt) || segmentationPrompt.Length > 8192
-                || string.IsNullOrWhiteSpace(context) || context.Length > 8192 || selected != "" || after != "" || editInstruction != "")
+            if (string.IsNullOrWhiteSpace(context) || context.Length > 8192 || selected != "" || after != "" || editInstruction != "")
             {
-                return Task.FromResult(new JObject { ["error"] = "Provide just the prompt and segmentation instructions, up to 8192 characters each." });
+                return Task.FromResult(new JObject { ["error"] = "Provide only the prompt to segment, up to 8192 characters." });
             }
-            return SegmentPrompt(context, processSubPrompts, text => Complete(session, text, raw, "", "", "", segmentationPrompt));
+            return SegmentPrompt(context, processSubPrompts, text => Complete(session, text, raw, "", "", "", segmenting: true));
         }
         if (!string.IsNullOrWhiteSpace(editInstruction) && selected == "" && after == ""
             && context is { Length: <= 8192 } && context.Contains('<'))
@@ -741,7 +749,7 @@ public class PromptEditExtension : Extension
     }
 
     private async Task<JObject> Complete(Session session, string context, JObject raw, string selected, string after, string editInstruction,
-        string segmentationPrompt = null, JArray editSegments = null)
+        bool segmenting = false, JArray editSegments = null)
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
@@ -796,7 +804,6 @@ public class PromptEditExtension : Extension
                 return new() { ["error"] = "Enter edit instructions of 1 to 8192 characters." };
             }
             bool editing = editInstruction.Length > 0;
-            bool segmenting = segmentationPrompt is not null;
             if (context is null || selected is null || after is null || (!segmenting && (long)context.Length + selected.Length + after.Length > 8192)
                 || (!editing && string.IsNullOrWhiteSpace(context) && string.IsNullOrWhiteSpace(selected) && string.IsNullOrWhiteSpace(after)))
             {
@@ -824,17 +831,18 @@ public class PromptEditExtension : Extension
                 input.Set(temperature, values.Value<double>("pptemperature"));
                 input.Set(topP, values.Value<double>("pptopp"));
             }
-            string choice = input.Get(editing ? editSystemPrompt : systemPrompt, "Default");
+            string choice = input.Get(segmenting ? segmentationSystemPrompt : editing ? editSystemPrompt : systemPrompt, "Default");
             if (editSegments is not null && choice == ImageToText)
             {
                 choice = "Default";
             }
             bool describing = editing && !selectionEdit && choice == ImageToText;
             // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
-            string instructions = segmenting ? segmentationPrompt : choice == "None" ? null : PromptsFor(session.User, editing)[choice]?.ToString();
+            string instructions = choice == "None" ? null : PromptsFor(session.User, editing, segmenting)[choice]?.ToString();
             if (choice != "None" && instructions is null)
             {
-                return new() { ["error"] = editing ? "Select an existing Edit System Prompt."
+                return new() { ["error"] = segmenting ? "Select an existing Segmentation System Prompt."
+                    : editing ? "Select an existing Edit System Prompt."
                     : "Select an existing Suggestions System Prompt." };
             }
             string guidance = "";

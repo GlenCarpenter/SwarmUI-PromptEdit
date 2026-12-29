@@ -34,7 +34,7 @@
 <textarea id="input_pededitinstructions"></textarea>
 <textarea id="input_pededitselectioninstructions"></textarea>
 <textarea id="input_pededitsegmentsinstructions"></textarea>
-<textarea id="input_pedsegmentationsystemprompt">Group by Character and Action.</textarea>
+<select id="input_pedsegmentationsystemprompt"><option>None</option><option selected>Default</option></select>
 </div>
 </div>
 <input id="input_model" value="base.safetensors">
@@ -103,7 +103,8 @@ const $ = element => ({ modal(action) {
     }
 } });
 const refreshParameterValues = (_, type, done) => {
-    for (const [prefix, id, extra] of [['pp_prompt', 'pedsuggestionssystemprompt', 'None'], ['pp_edit_prompt', 'pededitsystemprompt', 'None'], ['pp_preset', 'pedsuggestionspreset', 'Custom']]) {
+    for (const [prefix, id, extra] of [['pp_prompt', 'pedsuggestionssystemprompt', 'None'], ['pp_edit_prompt', 'pededitsystemprompt', 'None'],
+        ['pp_segmentation_prompt', 'pedsegmentationsystemprompt', 'None'], ['pp_preset', 'pedsuggestionspreset', 'Custom']]) {
         const options = document.querySelector(`#${prefix}_modal select`)?.options;
         if (options) {
             const control = document.getElementById(`input_${id}`);
@@ -169,11 +170,8 @@ async function run() {
     resegmentOption.click();
     check(!document.getElementById('input_pedresegmentafterquickdelete').checked, 'mirror re-segmentation into the Swarm preset field');
     const segmentPrompt = document.getElementById('input_pedsegmentationsystemprompt');
-    segmentPrompt.value = 'Classify by Action.';
-    triggerChangeFor(segmentPrompt);
-    check(segmentationCard.querySelector('textarea').value === segmentPrompt.value, 'load segmentation instructions from a native preset');
-    segmentationCard.querySelector('details button').click();
-    check(segmentPrompt.value === segmentPrompt.defaultValue, 'reset also updates the native parameter');
+    check(segmentationCard.querySelector('select') === segmentPrompt && segmentPrompt.value === 'Default',
+        'segmentation uses the native Swarm system prompt dropdown');
     check([...tab.querySelectorAll('.pp-section')].every(card => card.querySelector('small')?.textContent.trim())
         && group.closest('.pp-section').contains(tab.querySelector('#input_pedsuggestionsadditionalinstructions')), 'explain each card and keep suggestion instructions beside the switch');
     check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_pedsuggestionssystemprompt'))
@@ -183,7 +181,7 @@ async function run() {
         && tab.textContent.includes('Suggestions System Prompt')
         && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in the four cards');
     check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
-        && tab.querySelectorAll('.pp-section').length === 4 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 15,
+        && tab.querySelectorAll('.pp-section').length === 4 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 16,
         'move toggle and all controls out of the sidebar without duplicates');
     check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptedit.visible,
         'closed sidebar state and sidebar filtering do not hide the tab controls');
@@ -288,6 +286,22 @@ async function run() {
     check(renameEditPrompt.input.editing === true && renameEditPrompt.input.oldName === 'Brief', 'rename stays in editing library');
     renameEditPrompt.reply({ prompts: { Default: 'Treat requested edits as authoritative.', 'Image-to-Text': imagePrompt, 'Scene Edits': saveEditPrompt.input.text } });
     editModal.querySelector('#pp_edit_prompt_close').click();
+    document.getElementById('pp_segmentation_prompt_edit').click();
+    const segmentLibrary = requests.shift();
+    check(segmentLibrary.api === 'PromptPredictListSystemPrompts' && segmentLibrary.input.segmenting
+        && !segmentLibrary.input.editing, 'open the separate segmentation library');
+    segmentLibrary.reply({ prompts: { Default: 'Group by Character and Action.' } });
+    const segmentModal = document.getElementById('pp_segmentation_prompt_modal');
+    check(segmentModal.querySelector('textarea').readOnly, 'protect the default segmentation instructions');
+    segmentModal.querySelector('#pp_segmentation_prompt_save').click();
+    segmentModal.querySelector('input').value = 'Brief';
+    segmentModal.querySelector('textarea').value = 'Classify by Action.';
+    segmentModal.querySelector('#pp_segmentation_prompt_save').click();
+    const saveSegment = requests.shift();
+    check(saveSegment.input.segmenting && saveSegment.input.text === 'Classify by Action.', 'save to the segmentation library');
+    saveSegment.reply({ prompts: { Default: 'Group by Character and Action.', Brief: 'Classify by Action.' } });
+    segmentModal.querySelector('#pp_segmentation_prompt_close').click();
+    check(segmentPrompt.value === 'Brief', 'select the saved segmentation prompt');
     check(editSystemPrompt.value === 'Scene Edits' && document.getElementById('input_pedsuggestionssystemprompt').value === 'Brief',
         'edit system prompt selection does not change autocomplete system prompt');
     box.focus();
@@ -833,7 +847,8 @@ async function run() {
     const globalSegments = requests.shift();
     const segmentStatus = segmentCard.querySelector('[role=status]');
     check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Segmenting'), 'show segmentation progress');
-    check(globalSegments.input.context === scene && globalSegments.input.segmentationPrompt.includes('Character')
+    check(globalSegments.input.context === scene && globalSegments.input.segmenting
+        && globalSegments.input.pedsegmentationsystemprompt === 'Brief' && !('segmentationPrompt' in globalSegments.input)
         && !globalSegments.input.processSubPrompts && !globalSegments.input.pedsuggestionsuseimages && !globalSegments.input.promptimages,
         'segmentation uses a dedicated text-only request, global by default');
     clearSegments.click();
@@ -864,6 +879,24 @@ async function run() {
     segmentEdit.reply({ completion: 'A kitten' });
     apply.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.textContent === box.value, 'keep highlights aligned after replacing a segment');
+    const deleteSelected = segmentCard.querySelector('#pp_delete_selected');
+    const checks = segmentCard.querySelectorAll('.pp-segment-row input[type=checkbox]');
+    check(checks.length === 3 && deleteSelected.disabled, 'bulk delete requires a selection');
+    checks[2].click();
+    checks[1].click();
+    check(deleteSelected.textContent.includes('(2)') && !requests.length, 'checking rows only updates the selected count');
+    deleteSelected.click();
+    const bulk = requests.shift();
+    check(!requests.length && deleteSelected.disabled && [...checks].every(c => c.disabled)
+        && bulk.input.editsegments.every(s => s.removed)
+        && bulk.input.editsegments.map(s => box.value.slice(s.start, s.end)).join('|') === 'runs|sunlight',
+        'send one ordered request for checked phrases across sections and lock controls');
+    bulk.reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in shade' });
+    check(!review.open && !box.value.includes('runs') && deleteSelected.hidden, 'apply bulk deletion without review');
+    undo.click();
+    check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3 && deleteSelected.disabled,
+        'one undo restores all phrases and resets checkboxes');
+    segmentCard.querySelector('.pp-segment-row input').click();
     const quickDelete = segmentCard.querySelectorAll('.pp-segment-delete')[1];
     autoApply.checked = false;
     quickDelete.click();
@@ -885,7 +918,7 @@ async function run() {
     const refresh = requests.shift();
     check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Re-segmenting'), 'distinguish automatic re-segmentation');
     check(refresh.input.context === box.value && !box.value.includes('runs') && refresh.input.processSubPrompts
-        && refresh.input.segmentationPrompt === allSegments.input.segmentationPrompt, 're-segment the cleaned prompt using current settings');
+        && refresh.input.pedsegmentationsystemprompt === 'Brief', 're-segment the cleaned prompt using current settings');
     refresh.reply({ segments: [{ start: 0, end: 8, category: 'Character' }] });
     check(!segmentStatus.classList.contains('pp-busy') && layer.children.length === 1 && layer.children[0].textContent === 'A kitten'
         && segmentCard.querySelectorAll('.pp-segment-delete').length === 1, 'refresh highlights and quick delete buttons');

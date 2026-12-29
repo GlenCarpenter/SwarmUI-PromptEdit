@@ -1,11 +1,15 @@
 class PromptLibraryEditor {
-    constructor(kind, editing = false) {
+    constructor(kind, scope = 'suggestions') {
         this.presets = kind == 'Preset';
-        this.editing = editing;
+        let editing = scope == 'edit';
+        let segmenting = scope == 'segmentation';
+        this.library = editing ? { editing: true } : segmenting ? { segmenting: true } : {};
+        this.title = this.presets ? 'Suggestion Presets' : editing ? 'Edit System Prompts'
+            : segmenting ? 'Segmentation System Prompts' : 'Suggestions System Prompts';
         this.kind = kind;
         this.key = this.presets ? 'presets' : 'prompts';
-        this.prefix = this.presets ? 'pp_preset' : editing ? 'pp_edit_prompt' : 'pp_prompt';
-        this.dropdownId = this.presets ? 'input_pedsuggestionspreset' : editing ? 'input_pededitsystemprompt' : 'input_pedsuggestionssystemprompt';
+        this.prefix = this.presets ? 'pp_preset' : scope == 'suggestions' ? 'pp_prompt' : `pp_${scope}_prompt`;
+        this.dropdownId = this.presets ? 'input_pedsuggestionspreset' : `input_ped${scope}systemprompt`;
         this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : editing ? ['Default', 'Image-to-Text'] : ['Default'];
         postParamBuildSteps.push(() => this.attach());
     }
@@ -28,7 +32,7 @@ class PromptLibraryEditor {
             edit.title = `You do not have permission to edit ${this.presets ? 'presets' : 'system prompts'}.`;
         }
         edit.addEventListener('click', () => {
-            genericRequest(`PromptPredictList${this.kind}s`, this.editing ? { editing: true } : {}, data => {
+            genericRequest(`PromptPredictList${this.kind}s`, { ...this.library }, data => {
                 if (!this.modal) {
                     this.build();
                 }
@@ -100,7 +104,7 @@ class PromptLibraryEditor {
     build() {
         this.modal = document.createElement('div');
         let id = this.prefix;
-        let title = this.presets ? 'Suggestion Presets' : this.editing ? 'Edit System Prompts' : 'Suggestions System Prompts';
+        let title = this.title;
         this.modal.id = `${id}_modal`;
         this.modal.className = this.presets ? 'modal' : 'modal pp-system-prompt-modal';
         this.modal.tabIndex = -1;
@@ -232,7 +236,7 @@ class PromptLibraryEditor {
             content.inert = false;
             this.saving = false;
         };
-        genericRequest(api, this.editing ? { ...input, editing: true } : input, data => {
+        genericRequest(api, { ...input, ...this.library }, data => {
             this.load(data[this.key], input.name);
             finish();
             let name = this.selected;
@@ -251,5 +255,6 @@ class PromptLibraryEditor {
 }
 
 new PromptLibraryEditor('SystemPrompt');
-new PromptLibraryEditor('SystemPrompt', true);
+new PromptLibraryEditor('SystemPrompt', 'edit');
+new PromptLibraryEditor('SystemPrompt', 'segmentation');
 new PromptLibraryEditor('Preset');

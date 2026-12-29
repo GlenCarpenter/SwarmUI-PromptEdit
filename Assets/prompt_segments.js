@@ -21,25 +21,27 @@ class PromptSegmentation {
             <label title="Run Segment Prompt again after Quick Delete applies. This uses one extra model pass to refresh highlights and the phrase list.">
                 <input type="checkbox" id="pp_resegment_after_delete" autocomplete="off"> Re-segment after Quick Delete
             </label>
-            <details>
-                <summary>Segmentation System Prompt</summary>
-                <textarea class="auto-text auto-text-block" rows="5" maxlength="8192" aria-label="Segmentation System Prompt"></textarea>
-                <button type="button" class="basic-button">Reset to default</button>
-            </details>
+            <div class="pp-segmentation-prompt"></div>
             <div class="pp-prompt-toolbar">
                 <button type="button" class="basic-button" id="pp_segment">Segment Prompt</button>
                 <button type="button" class="basic-button" id="pp_edit_segments"
                     title="Ask the model to rewrite sections using their highlighted phrases and categories. Review before applying.">Edit Segments</button>
                 <button type="button" class="basic-button" id="pp_clear_segments">Clear Segments</button>
             </div>
-            <small role="status" aria-live="polite"></small>
+            <div class="pp-prompt-toolbar pp-segment-header">
+                <small role="status" aria-live="polite"></small>
+                <button type="button" class="basic-button" id="pp_delete_selected" hidden disabled
+                    title="Quick Delete all checked phrases and apply the cleanup without review.">Delete Selected</button>
+            </div>
             <div class="pp-segment-list"></div>`;
         this.run = this.card.querySelector('#pp_segment');
         this.edit = this.card.querySelector('#pp_edit_segments');
         this.clearButton = this.card.querySelector('#pp_clear_segments');
+        this.deleteSelected = this.card.querySelector('#pp_delete_selected');
+        this.deleteSelected.onclick = () => this.quickDelete();
         this.include = this.card.querySelector('#pp_segment_subprompts');
         this.resegmentAfterDelete = this.card.querySelector('#pp_resegment_after_delete');
-        this.instructions = this.card.querySelector('textarea');
+        this.promptContainer = this.card.querySelector('.pp-segmentation-prompt');
         this.status = this.card.querySelector('[role=status]');
         this.list = this.card.querySelector('.pp-segment-list');
         this.key = this.card.querySelector('.pp-segment-key');
@@ -49,11 +51,7 @@ class PromptSegmentation {
             label.textContent = translate(name);
             this.key.append(label);
         }
-        this.card.querySelector('details button').onclick = () => {
-            this.instructions.value = this.instructions.defaultValue;
-            triggerChangeFor(this.instructions);
-        };
-        this.instructions.oninput = this.include.onchange = () => this.clear();
+        this.include.onchange = () => this.clear();
         this.run.onclick = () => this.start();
         this.edit.onclick = () => {
             this.update();
@@ -98,18 +96,22 @@ class PromptSegmentation {
         return trash;
     }
 
-    quickDelete(range) {
+    quickDelete(single) {
         this.update();
-        if (this.edit.disabled || !this.ranges.includes(range)) {
+        if (this.edit.disabled) {
             return;
         }
-        let { start, end, category } = range;
+        let segments = this.ranges.filter(range => single ? range === single : range.checkbox.checked)
+            .map(({ start, end, category }) => ({ start, end, category, removed: true }));
+        if (!segments.length) {
+            return;
+        }
         this.editor.clear();
         this.status.textContent = 'Quick Delete queued...';
         this.editor.promptEdit = {
             original: this.original, pending: true, quickDelete: true,
-            segments: [{ start, end, category, removed: true }],
-            instruction: 'A phrase was already removed. Fix only the grammar, punctuation and transitions needed after that deletion. Keep all remaining details, wording, order and formatting unchanged wherever possible.'
+            segments,
+            instruction: 'One or more phrases were already removed. Fix only the grammar, punctuation and transitions needed after deletion. Keep all remaining details, wording, order and formatting unchanged wherever possible.'
         };
         this.editor.updateEditControls();
         this.editor.request();
@@ -148,26 +150,36 @@ class PromptSegmentation {
         this.run.disabled = !!this.job || !!this.editor.promptEdit || num_waiting_gens > 0;
         this.status.classList.toggle('pp-busy', !!this.job || !!this.editor.promptEdit?.quickDelete);
         this.edit.disabled = this.run.disabled || !this.ranges.length;
-        for (let { trash } of this.ranges) {
-            if (trash.disabled !== this.edit.disabled) {
-                trash.disabled = this.edit.disabled;
+        let count = 0;
+        for (let { trash, checkbox } of this.ranges) {
+            if (checkbox.checked) {
+                count++;
             }
+            if (trash.disabled !== this.edit.disabled) {
+                trash.disabled = checkbox.disabled = this.edit.disabled;
+            }
+        }
+        this.deleteSelected.hidden = !this.ranges.length;
+        this.deleteSelected.disabled = this.edit.disabled || !count;
+        let label = count ? `Delete Selected (${count})` : 'Delete Selected';
+        if (this.deleteSelected.textContent !== label) {
+            this.deleteSelected.textContent = label;
         }
         this.clearButton.disabled = !this.job && !this.ranges.length;
     }
 
     start(afterDelete = false) {
         let text = this.editor.box.value;
-        let instructions = this.instructions.value.trim();
-        if (!text.trim() || text.length > 8192 || !instructions) {
-            this.status.textContent = 'Enter a prompt of up to 8192 characters and a segmentation system prompt.';
+        let choice = this.systemPrompt.value;
+        if (!text.trim() || text.length > 8192 || !choice) {
+            this.status.textContent = 'Enter a prompt of up to 8192 characters and select a segmentation system prompt.';
             return;
         }
         this.editor.clear();
         this.afterDelete = afterDelete;
         this.clear('Waiting for the current request...');
         this.original = text;
-        this.job = { context: text, segmentationPrompt: instructions, processSubPrompts: this.include.checked };
+        this.job = { context: text, segmenting: true, pedsegmentationsystemprompt: choice, processSubPrompts: this.include.checked };
         this.update();
         this.editor.request();
     }
@@ -228,12 +240,17 @@ class PromptSegmentation {
             button.title = button.textContent;
             let trash = PromptSegmentation.deleteButton('Quick delete: remove this phrase and apply an AI cleanup of this section without review', button.title);
             trash.append(translate('Quick Delete'));
-            let range = { start, end, category, mark, trash };
+            let checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.title = translate('Select for bulk Quick Delete');
+            checkbox.setAttribute('aria-label', `${checkbox.title}: ${button.title}`);
+            checkbox.onchange = () => this.update();
+            let range = { start, end, category, mark, trash, checkbox };
             this.ranges.push(range);
             button.onclick = () => this.open(range);
             trash.onclick = () => this.quickDelete(range);
             let row = createDiv(null, 'pp-segment-row');
-            row.append(button, trash);
+            row.append(button, trash, checkbox);
             this.list.append(row);
             cursor = end;
         }
