@@ -123,6 +123,7 @@ public class PromptEditExtension : Extension
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User, editing: true).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
         Register<string>(new("[PED] Edit Instructions", "Instructions for editing or creating the positive prompt.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
+        Register<bool>(new("[PED] Create New Prompt", "Generate fresh main text from instructions each time, keeping protected tags and sub-prompts.", "false"));
         Register<bool>(new("[PED] Edit Process Sub-Prompts", "Apply edit instructions independently to each Swarm section.", "false"));
         Register<bool>(new("[PED] Automatically Apply Edits", "Apply whole-prompt edits without review.", "false"));
         Register<string>(new("[PED] Edit Selection Instructions", "Last instructions used in the Edit Selection dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
@@ -438,10 +439,18 @@ public class PromptEditExtension : Extension
             return SegmentPrompt(context, processSubPrompts, text => Complete(session, text, raw, "", "", "", segmenting: true));
         }
         if (!string.IsNullOrWhiteSpace(editInstruction) && selected == "" && after == ""
-            && context is { Length: <= 8192 } && context.Contains('<'))
+            && context is { Length: <= 8192 })
         {
-            return EditSections(context, processSubPrompts && raw["pededitsystemprompt"]?.ToString() != ImageToText,
-                (text, _) => Complete(session, text, raw, "", "", editInstruction));
+            bool createNew = raw.Value<bool>("pedcreatenewprompt");
+            if (context.Contains('<'))
+            {
+                return EditSections(context, processSubPrompts && raw["pededitsystemprompt"]?.ToString() != ImageToText,
+                    (text, _) => Complete(session, text, raw, "", "", editInstruction), createNew: createNew);
+            }
+            if (createNew)
+            {
+                context = "";
+            }
         }
         return Complete(session, context, raw, selected, after, editInstruction);
     }
@@ -580,7 +589,7 @@ public class PromptEditExtension : Extension
         return new() { ["segments"] = new JArray(segments) };
     }
 
-    private static async Task<JObject> EditSections(string prompt, bool processSubPrompts, Func<string, JArray, Task<JObject>> generate, JArray segments = null)
+    private static async Task<JObject> EditSections(string prompt, bool processSubPrompts, Func<string, JArray, Task<JObject>> generate, JArray segments = null, bool createNew = false)
     {
         var tags = TopLevelTags(prompt);
         if (tags is null)
@@ -675,7 +684,7 @@ public class PromptEditExtension : Extension
             string original = retained.ToString();
             string plain = source.ToString().Trim();
             // A prompt containing only control tags can still be created from instructions.
-            bool creating = segments is null && global && tag.Length == 0 && plain.Length == 0;
+            bool creating = segments is null && global && (createNew || tag.Length == 0) && plain.Length == 0;
             if (removed && !Regex.IsMatch(plain, @"[^\s\p{P}]"))
             {
                 edited++;
@@ -694,7 +703,7 @@ public class PromptEditExtension : Extension
             }
             else
             {
-                JObject reply = await generate(plain, labels);
+                JObject reply = await generate(createNew ? "" : plain, labels);
                 if (reply["completion"] is null)
                 {
                     return reply;
@@ -707,7 +716,15 @@ public class PromptEditExtension : Extension
                 edited++;
                 if (creating)
                 {
-                    result.Append(original.Length == 0 ? " " : original).Append(text);
+                    if (result.Length > 0)
+                    {
+                        result.Append(original.Length == 0 ? " " : original);
+                    }
+                    result.Append(text);
+                    if (tag.Length > 0)
+                    {
+                        result.Append('\n');
+                    }
                 }
                 else if (text == plain)
                 {
@@ -723,7 +740,7 @@ public class PromptEditExtension : Extension
                     result.Append(original[original.TrimEnd().Length..]);
                 }
             }
-            if (!processSubPrompts)
+            if (createNew || !processSubPrompts)
             {
                 result.Append(prompt[from..]);
                 break;

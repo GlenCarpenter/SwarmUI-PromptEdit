@@ -27,6 +27,7 @@
 <input id="input_pedminp" value="0.05">
 <input id="input_pedrepetitionpenalty" value="1.05">
 <input id="input_pedenablesuggestions" type="checkbox">
+<input id="input_pedcreatenewprompt" type="checkbox">
 <input id="input_pededitprocesssubprompts" type="checkbox">
 <input id="input_pedautomaticallyapplyedits" type="checkbox">
 <input id="input_pedsegmentationprocesssubprompts" type="checkbox">
@@ -752,6 +753,36 @@ async function run() {
     check(box.value === '' && !edited.hidden && document.activeElement === apply, 'preview new prompt before applying');
     apply.click();
     check(box.value === 'A dog balancing on a skateboard.', 'apply new prompt to empty field');
+
+    const createNew = document.getElementById('pp_create_new_prompt');
+    const nativeCreate = document.getElementById('input_pedcreatenewprompt');
+    subPrompts.click();
+    createNew.click();
+    check(nativeCreate.checked && submit.textContent === 'Generate Prompt' && subPrompts.disabled,
+        'save creation mode in Swarm and suspend sub-prompt processing');
+    const fresh = startPromptEdit();
+    check(fresh.input.context === '' && fresh.input.pedcreatenewprompt && !fresh.input.processSubPrompts,
+        'do not condition creation on an existing plain prompt');
+    fresh.reply({ completion: 'A terrier at a skate park.' });
+    check(oldText.textContent === box.value && edited.textContent === 'A terrier at a skate park.', 'review against the previous text');
+    reviewSubmit.click();
+    const freshRetry = requests.shift();
+    check(freshRetry.input.context === '' && freshRetry.input.pedcreatenewprompt, 'regenerate from scratch');
+    freshRetry.reply({ completion: 'A collie on wheels.' });
+    apply.click();
+    check(createNew.checked && box.value === 'A collie on wheels.', 'creation stays enabled after acceptance');
+    edit(sections, 0);
+    const taggedCreation = startPromptEdit();
+    check(taggedCreation.input.context === sections && taggedCreation.input.pedcreatenewprompt && !taggedCreation.input.processSubPrompts,
+        'send tagged originals for server-side preservation');
+    taggedCreation.reply({ completion: sections.replace('A woman.', 'A dog.') });
+    apply.click();
+    check(box.value === sections.replace('A woman.', 'A dog.'), 'keep protected tags and sub-prompts on acceptance');
+    nativeCreate.click();
+    check(!createNew.checked && !subPrompts.disabled && subPrompts.checked && submit.textContent === 'Edit Prompt',
+        'restore editing and the prior sub-prompt preference from Swarm');
+    subPrompts.click();
+    edit('A dog balancing on a skateboard.', 0);
 
     const drop = document.getElementById('pp_reference_drop');
     const remove = document.getElementById('pp_reference_remove');

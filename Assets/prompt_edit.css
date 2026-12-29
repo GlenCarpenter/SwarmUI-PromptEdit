@@ -35,11 +35,17 @@
 #pp_preset_modal input[type="number"] {
     width: 8rem;
 }
-.pp-prompt-toolbar {
+.pp-prompt-toolbar, .pp-edit-options {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+}
+.pp-edit-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin: 0;
 }
 .pp-prompt-toolbar input, .pp-system-prompt-modal textarea {
     flex: 1;

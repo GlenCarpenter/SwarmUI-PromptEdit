@@ -339,6 +339,7 @@ class PromptEditor {
         let cards = new Map([
             ['pedenablesuggestions', this.suggestions],
             ['pededitinstructions', this.editInstruction],
+            ['pedcreatenewprompt', this.createNewPrompt],
             ['pededitprocesssubprompts', this.editSubPrompts],
             ['pedautomaticallyapplyedits', this.editAutoApply],
             ['pedsegmentationprocesssubprompts', this.segmentation.include],
@@ -394,7 +395,7 @@ class PromptEditor {
                 container.append(description);
                 this.addParameterControls(panel, container, ids, displayNames);
             };
-            addControls(addCard('Edit prompt'), 'Describe a change to the positive prompt, or leave the prompt empty to create one from instructions.',
+            addControls(addCard('Edit prompt'), 'Describe a change to the positive prompt or create a new one from instructions.',
                 ['pededitsystemprompt']);
 
             this.segmentation.promptContainer.replaceChildren();
@@ -464,12 +465,17 @@ class PromptEditor {
                     placeholder="Describe a new prompt if the positive prompt is empty, or request changes to it."
                     aria-describedby="pp_edit_status"></textarea>
                 <div id="pp_reference" class="pp-reference"></div>
-                <label title="Also edit each nonempty Swarm section independently, with one extra model pass per section.">
-                    <input type="checkbox" id="pp_edit_sub_prompts" autocomplete="off"> Process Sub-Prompts
-                </label>
-                <label title="Skip review for whole-prompt edits. Edit Selection and Edit Segments still require review. Quick Delete always applies immediately.">
-                    <input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits
-                </label>
+                <div class="pp-edit-options">
+                    <label title="Generate fresh main text each time. Keep protected tags and sub-prompts unchanged.">
+                        <input type="checkbox" id="pp_create_new_prompt" autocomplete="off"> Create new prompt
+                    </label>
+                    <label title="Also edit each nonempty Swarm section independently, with one extra model pass per section.">
+                        <input type="checkbox" id="pp_edit_sub_prompts" autocomplete="off"> Process Sub-Prompts
+                    </label>
+                    <label title="Skip review for whole-prompt edits. Edit Selection and Edit Segments still require review. Quick Delete always applies immediately.">
+                        <input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits
+                    </label>
+                </div>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Edit Prompt</button>
                     <button type="button" class="basic-button" id="pp_edit_discard" hidden>Cancel</button>
@@ -478,6 +484,8 @@ class PromptEditor {
                 </div>
                 <span id="pp_edit_status" role="status" aria-live="polite"></span>`;
             this.editInstruction = this.editPanel.querySelector('#pp_edit_instruction');
+            this.createNewPrompt = this.editPanel.querySelector('#pp_create_new_prompt');
+            this.createNewPrompt.addEventListener('change', () => this.updateEditControls());
             this.editSubPrompts = this.editPanel.querySelector('#pp_edit_sub_prompts');
             this.editAutoApply = this.editPanel.querySelector('#pp_edit_auto_apply');
             this.editSubmit = this.editPanel.querySelector('#pp_edit_submit');
@@ -670,8 +678,10 @@ class PromptEditor {
             return;
         }
         this.editAutoApply.disabled = !!this.promptEdit;
-        this.editSubPrompts.disabled = !!this.promptEdit || this.describingImage;
-        let action = this.describingImage ? 'Describe Image' : this.box.value.trim() ? 'Edit Prompt' : 'Generate Prompt';
+        this.createNewPrompt.disabled = !!this.promptEdit || this.describingImage;
+        this.editSubPrompts.disabled = !!this.promptEdit || this.describingImage || this.createNewPrompt.checked;
+        let creating = this.createNewPrompt.checked || !this.box.value.trim();
+        let action = this.describingImage ? 'Describe Image' : creating ? 'Generate Prompt' : 'Edit Prompt';
         if (this.editSubmit.textContent !== action) {
             this.editSubmit.textContent = action;
         }
@@ -680,7 +690,7 @@ class PromptEditor {
         this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
-            : 'Describe a new prompt if the positive prompt is empty, or request changes to it.';
+            : creating ? 'Describe the new prompt to create.' : 'Describe the changes to make.';
         this.editDiscard.hidden = !this.promptEdit || this.review.dialog.open;
     }
 
@@ -744,7 +754,7 @@ class PromptEditor {
             return;
         }
         this.clear();
-        this.promptEdit = { original: this.box.value, instruction, pending: true };
+        this.promptEdit = { original: this.box.value, instruction, pending: true, createNew: this.createNewPrompt.checked && !this.describingImage };
         this.editStatus.textContent = 'Waiting for the current suggestion...';
         this.updateEditControls();
         this.request();
@@ -789,13 +799,16 @@ class PromptEditor {
         this.busy = true;
         this.editStatus.textContent = edit.quickDelete ? `Removing ${edit.segments.length === 1 ? 'one phrase' : `${edit.segments.length} phrases`} and cleaning up...`
             : edit.segments ? 'Rewriting segments...' : edit.selection ? 'Editing selection...'
-            : describing ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
+            : describing ? 'Describing image...' : edit.createNew || !edit.original.trim() ? 'Creating prompt...' : 'Editing prompt...';
         if (edit.quickDelete) {
             this.segmentation.status.textContent = this.editStatus.textContent;
         }
-        let context = edit.selection || (describing && !edit.original.includes('<')) ? '' : edit.original;
+        let context = edit.selection || ((describing || edit.createNew) && !edit.original.includes('<')) ? '' : edit.original;
         if (edit.segments) {
             input.editsegments = edit.segments;
+        }
+        else if (edit.createNew) {
+            input.pedcreatenewprompt = true;
         }
         else if (!edit.selection && !describing && this.editSubPrompts.checked) {
             input.processSubPrompts = true;
