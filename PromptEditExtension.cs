@@ -386,13 +386,23 @@ public class PromptEditExtension : Extension
     [API.APIDescription("Creates, edits or segments a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"segments\": [{\"start\":0,\"end\":5,\"category\":\"Style\"}], \"generation_active\": true or \"interrupted\": true")]
     public Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before an insertion or legacy rewrite, or the entire prompt including tags for a full edit. Leave empty for instruction-driven selection edits or prompt creation. The combined prompt limit is 8192 characters.")] string context,
-        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage.")] JObject raw,
+        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For text-only segment edits, pass editsegments as the ordered ranges returned by segmentation.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
         [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses ppeditsystemprompt and an 8192-token budget.")] string editInstruction = "",
         [API.APIParameter("Include Swarm sub-prompts in an edit or segmentation.")] bool processSubPrompts = false,
         [API.APIParameter("Nonempty system prompt requests text-only semantic segmentation instead of completion. Returns UTF-16 ranges with exclusive ends.")] string segmentationPrompt = "")
     {
+        if (raw.TryGetValue("editsegments", out JToken ranges))
+        {
+            if (ranges is not JArray { Count: > 0 } segments || string.IsNullOrWhiteSpace(context) || context.Length > 8192
+                || string.IsNullOrWhiteSpace(editInstruction) || editInstruction.Length > 8192 || selected != "" || after != ""
+                || !string.IsNullOrEmpty(segmentationPrompt))
+            {
+                return Task.FromResult(new JObject { ["error"] = "Provide the segmented prompt, its highlights and edit instructions (up to 8192 characters each)." });
+            }
+            return EditSections(context, true, (text, labels) => Complete(session, text, raw, "", "", editInstruction, editSegments: labels), segments);
+        }
         if (!string.IsNullOrEmpty(segmentationPrompt))
         {
             if (string.IsNullOrWhiteSpace(segmentationPrompt) || segmentationPrompt.Length > 8192
@@ -406,7 +416,7 @@ public class PromptEditExtension : Extension
             && context is { Length: <= 8192 } && context.Contains('<'))
         {
             return EditSections(context, processSubPrompts && raw["ppeditsystemprompt"]?.ToString() != ImageToText,
-                text => Complete(session, text, raw, "", "", editInstruction));
+                (text, _) => Complete(session, text, raw, "", "", editInstruction));
         }
         return Complete(session, context, raw, selected, after, editInstruction);
     }
@@ -545,7 +555,7 @@ public class PromptEditExtension : Extension
         return new() { ["segments"] = new JArray(segments) };
     }
 
-    private static async Task<JObject> EditSections(string prompt, bool processSubPrompts, Func<string, Task<JObject>> generate)
+    private static async Task<JObject> EditSections(string prompt, bool processSubPrompts, Func<string, JArray, Task<JObject>> generate, JArray segments = null)
     {
         var tags = TopLevelTags(prompt);
         if (tags is null)
@@ -553,6 +563,32 @@ public class PromptEditExtension : Extension
             return new() { ["error"] = "Close the unfinished prompt tag before editing." };
         }
 
+        // Validate all ranges before scheduling any work. Always take the text from the original, never from the client labels.
+        Queue<(int Start, string Category, string Text)> highlights = new();
+        if (segments is not null)
+        {
+            int previousEnd = 0, tagIndex = 0;
+            foreach (JToken item in segments)
+            {
+                if (item is not JObject range || range["start"]?.Type != JTokenType.Integer || range["end"]?.Type != JTokenType.Integer
+                    || !int.TryParse(range["start"].ToString(), out int start) || !int.TryParse(range["end"].ToString(), out int end)
+                    || start < previousEnd || end <= start || end > prompt.Length || string.IsNullOrWhiteSpace(prompt[start..end])
+                    || range["category"]?.Type != JTokenType.String || range["category"].ToString() is not { Length: > 0 and <= 64 } category)
+                {
+                    return new() { ["error"] = "Invalid segment ranges. Segment the prompt again." };
+                }
+                while (tagIndex < tags.Count && tags[tagIndex].End <= start)
+                {
+                    tagIndex++;
+                }
+                if (tagIndex < tags.Count && tags[tagIndex].Start < end)
+                {
+                    return new() { ["error"] = "A segment overlaps a Swarm tag. Segment the prompt again." };
+                }
+                highlights.Enqueue((start, category, prompt[start..end]));
+                previousEnd = end;
+            }
+        }
         StringBuilder result = new(), source = new(), trailing = new();
         int last = 0, sectionStart = 0, edited = 0;
         bool global = true;
@@ -588,15 +624,25 @@ public class PromptEditExtension : Extension
             }
             string original = prompt[sectionStart..from];
             string plain = source.ToString().Trim();
+            JArray labels = null;
+            if (segments is not null)
+            {
+                labels = [];
+                while (highlights.TryPeek(out var highlight) && highlight.Start < from)
+                {
+                    labels.Add(new JObject { ["category"] = highlight.Category, ["text"] = highlight.Text });
+                    highlights.Dequeue();
+                }
+            }
             // A prompt containing only control tags can still be created from instructions.
             bool creating = global && tag.Length == 0 && plain.Length == 0;
-            if (plain.Length == 0 && !creating)
+            if (labels is { Count: 0 } || (plain.Length == 0 && !creating))
             {
                 result.Append(original);
             }
             else
             {
-                JObject reply = await generate(plain);
+                JObject reply = await generate(plain, labels);
                 if (reply["completion"] is null)
                 {
                     return reply;
@@ -647,7 +693,8 @@ public class PromptEditExtension : Extension
         return new() { ["completion"] = result.ToString() };
     }
 
-    private async Task<JObject> Complete(Session session, string context, JObject raw, string selected, string after, string editInstruction, string segmentationPrompt = null)
+    private async Task<JObject> Complete(Session session, string context, JObject raw, string selected, string after, string editInstruction,
+        string segmentationPrompt = null, JArray editSegments = null)
     {
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
@@ -730,6 +777,10 @@ public class PromptEditExtension : Extension
                 input.Set(topP, values.Value<double>(topP.Type.ID));
             }
             string choice = input.Get(editing ? editSystemPrompt : systemPrompt, "Default");
+            if (editSegments is not null && choice == ImageToText)
+            {
+                choice = "Default";
+            }
             bool describing = editing && !selectionEdit && choice == ImageToText;
             // Match saved names exactly, rather than Swarm's fuzzy dropdown matching.
             string instructions = segmenting ? segmentationPrompt : choice == "None" ? null : PromptsFor(session.User, editing)[choice]?.ToString();
@@ -745,6 +796,16 @@ public class PromptEditExtension : Extension
                     + "Return only a JSON array in reading order. The part field is the INPUT array index, not the phrase number. "
                     + "For input [\"A woman runs\"], return [{\"part\":0,\"category\":\"Character\",\"text\":\"A woman\"},{\"part\":0,\"category\":\"Action\",\"text\":\"runs\"}]. "
                     + "Copy exact contiguous substrings from each part. Never rewrite, cross parts, overlap or include offsets. Include repeated phrases in order.";
+            }
+            else if (editSegments is not null)
+            {
+                guidance = "\nRewrite the complete prompt in the JSON field prompt according to edit_instruction. "
+                    + "The segments array labels phrases in reading order. Use those categories to identify what to edit. "
+                    + "Preserve unrelated details, including unlabeled text. If a requested category is absent, leave the prompt unchanged. "
+                    + "Remove requested details cleanly, repairing grammar and punctuation. Reorder or format as Markdown when requested. "
+                    + "Return only the resulting prompt, without JSON, code fences, tags or commentary.";
+                context = new JObject { ["prompt"] = context, ["segments"] = editSegments,
+                    ["edit_instruction"] = editInstruction }.ToString(Newtonsoft.Json.Formatting.None);
             }
             else if (selectionEdit)
             {
@@ -781,7 +842,7 @@ public class PromptEditExtension : Extension
             {
                 (context, guidance) = InsertionContext(context, after);
             }
-            int imageCount = !segmenting && input.Get(useImages, false) ? AddImageContext(input, raw) : 0;
+            int imageCount = !segmenting && editSegments is null && input.Get(useImages, false) ? AddImageContext(input, raw) : 0;
             if (describing && imageCount == 0)
             {
                 return new() { ["error"] = "Image-to-Text requires a reference image." };

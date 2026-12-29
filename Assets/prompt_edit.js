@@ -83,8 +83,7 @@ class PromptEditHistory {
     saveHighlights() {
         let state = this.states[this.index];
         let segmentation = this.editor.segmentation;
-        state.segments = segmentation.original === state.text
-            ? segmentation.ranges.map(({ start, end, category }) => ({ start, end, category })) : [];
+        state.segments = segmentation.original === state.text ? segmentation.snapshot() : [];
     }
 
     record(type) {
@@ -589,7 +588,7 @@ class PromptEditor {
     promptEditIsCurrent() {
         return this.promptEdit && this.editPanel.isConnected && num_waiting_gens == 0
             && this.promptEdit.original == this.box.value
-            && (!!this.promptEdit.selection || this.promptEdit.instruction == this.editInstruction.value.trim());
+            && (!!this.promptEdit.selection || !!this.promptEdit.segments || this.promptEdit.instruction == this.editInstruction.value.trim());
     }
 
     reportEditError(error) {
@@ -609,7 +608,7 @@ class PromptEditor {
             this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
             return;
         }
-        if (edit.selection) {
+        if (edit.selection || edit.segments) {
             edit.instruction = this.review.instruction.value.trim();
             if (!edit.instruction) {
                 return;
@@ -661,13 +660,13 @@ class PromptEditor {
         if (!input) {
             return;
         }
-        let reference = edit.selection ? this.review.reference : this.reference;
-        input.ppuseimages = !!reference.image;
-        if (reference.image) {
-            input.promptimages = [reference.image.data];
+        let image = edit.segments ? null : (edit.selection ? this.review.reference : this.reference).image;
+        input.ppuseimages = !!image;
+        if (image) {
+            input.promptimages = [image.data];
         }
-        let describing = !edit.selection && this.describingImage;
-        if (describing && !reference.image) {
+        let describing = !edit.selection && !edit.segments && this.describingImage;
+        if (describing && !image) {
             this.reportEditError('Image-to-Text requires a reference image.');
             return;
         }
@@ -676,7 +675,10 @@ class PromptEditor {
         this.busy = true;
         this.editStatus.textContent = describing ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
         let context = edit.selection || (describing && !edit.original.includes('<')) ? '' : edit.original;
-        if (!edit.selection && !describing && this.editSubPrompts.checked) {
+        if (edit.segments) {
+            input.editsegments = edit.segments;
+        }
+        else if (!edit.selection && !describing && this.editSubPrompts.checked) {
             input.processSubPrompts = true;
         }
         let original = edit.original;
@@ -715,7 +717,7 @@ class PromptEditor {
                     }
                     else {
                         edit.completion = text;
-                        if (!edit.selection && this.editAutoApply.checked) {
+                        if (!edit.selection && !edit.segments && this.editAutoApply.checked) {
                             this.applyPromptEdit();
                         }
                         else {

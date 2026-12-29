@@ -782,6 +782,8 @@ async function run() {
     check(!noReference.input.promptimages && !noReference.input.ppuseimages, 'removed reference is not sent again');
     noReference.reply({ interrupted: true });
     const segment = document.getElementById('pp_segment');
+    const editSegments = document.getElementById('pp_edit_segments');
+    check(editSegments.disabled, 'segment editing requires current highlights');
     const clearSegments = document.getElementById('pp_clear_segments');
     const segmentCard = document.getElementById('pp_segmentation');
     const layer = document.querySelector('.pp-segment-layer');
@@ -836,6 +838,38 @@ async function run() {
     segmentCard.querySelector('.pp-segment-row:last-child .pp-category').click();
     check(oldText.textContent === 'sunlight', 'later sub-prompt remains editable at its shifted offset');
     reviewCancel.click();
+    const beforeBatch = box.value;
+    const markdown = '## Character\nA kitten <lora:dog:1>\n<refiner>## Lighting\nSunlight';
+    autoApply.checked = true;
+    editSegments.click();
+    check(review.open && review.querySelector('h5').textContent === 'Edit Segments' && reviewSubmit.disabled
+        && oldText.textContent === beforeBatch && selectionDrop.parentElement.hidden, 'edit segments has its own instructions and full original');
+    submitSelection('Organize into Markdown.');
+    const batch = requests.shift();
+    check(batch.input.context === beforeBatch && !batch.input.ppuseimages && !batch.input.selected
+        && batch.input.editInstruction === 'Organize into Markdown.'
+        && JSON.stringify(batch.input.editsegments) === JSON.stringify([
+            { start: 0, end: 8, category: 'Character' },
+            { start: beforeBatch.indexOf('sunlight'), end: beforeBatch.length, category: 'Lighting' }
+        ]), 'send only current labeled ranges after other edits and deletions');
+    batch.reply({ completion: markdown });
+    check(review.open && edited.textContent === markdown && box.value === beforeBatch && !layer.hidden,
+        'always review a Markdown rewrite without prematurely clearing highlights');
+    reviewSubmit.click();
+    const retryBatch = requests.shift();
+    check(retryBatch.input.context === beforeBatch && retryBatch.input.editsegments.length === 2,
+        'regenerate using original segment context');
+    retryBatch.reply({ completion: markdown });
+    apply.click();
+    check(box.value === markdown && editSegments.disabled && layer.hidden, 'accept a combined rewrite and invalidate obsolete highlights');
+    undo.click();
+    check(box.value === beforeBatch && !editSegments.disabled && layer.children.length === 2, 'one undo restores text and highlights');
+    autoApply.checked = false;
+    editSegments.click();
+    submitSelection('Remove the background.');
+    reviewCancel.click();
+    requests.shift().reply({ completion: markdown });
+    check(box.value === beforeBatch && !review.open && layer.children.length === 2, 'ignore cancelled segment rewrite without losing highlights');
     clearSegments.click();
     check(layer.hidden && !layer.textContent && box.value.includes('A kitten'), 'clear highlights without changing prompt text');
     edit('dog '.repeat(17), 0);

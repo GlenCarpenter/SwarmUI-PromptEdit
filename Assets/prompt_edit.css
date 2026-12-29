@@ -183,7 +183,11 @@
 .prompt-predict-preview:disabled {
     background-color: #505050;
     color: #eee;
-    cursor: default;
+}
+:is(#Prompt-Edit-Tab, #pp_review, #pp_preset_modal, .pp-system-prompt-modal) button:disabled,
+button.prompt-predict-preview:disabled {
+    pointer-events: auto;
+    cursor: not-allowed;
 }
 #Prompt-Edit-Tab {
     line-height: 1.4;

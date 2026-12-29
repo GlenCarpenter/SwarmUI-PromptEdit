@@ -25,11 +25,14 @@ class PromptSegmentation {
             </details>
             <div class="pp-prompt-toolbar">
                 <button type="button" class="basic-button" id="pp_segment">Segment Prompt</button>
+                <button type="button" class="basic-button" id="pp_edit_segments"
+                    title="Ask the model to rewrite sections using their highlighted phrases and categories. Review before applying.">Edit Segments</button>
                 <button type="button" class="basic-button" id="pp_clear_segments">Clear Segments</button>
             </div>
             <small role="status" aria-live="polite"></small>
             <div class="pp-segment-list"></div>`;
         this.run = this.card.querySelector('#pp_segment');
+        this.edit = this.card.querySelector('#pp_edit_segments');
         this.clearButton = this.card.querySelector('#pp_clear_segments');
         this.include = this.card.querySelector('input');
         this.instructions = this.card.querySelector('textarea');
@@ -53,6 +56,16 @@ class PromptSegmentation {
         };
         this.instructions.oninput = this.include.onchange = () => this.clear();
         this.run.onclick = () => this.start();
+        this.edit.onclick = () => {
+            this.update();
+            if (this.edit.disabled) {
+                return;
+            }
+            editor.clear();
+            editor.promptEdit = { original: this.original, segments: this.snapshot(), instruction: '' };
+            editor.review.render(editor.promptEdit);
+            editor.updateEditControls();
+        };
         this.clearButton.onclick = () => this.clear();
         this.layer = createDiv(null, 'pp-segment-layer');
         this.layer.setAttribute('aria-hidden', 'true');
@@ -71,6 +84,10 @@ class PromptSegmentation {
                 this.open(hit);
             }
         });
+    }
+
+    snapshot() {
+        return this.ranges.map(({ start, end, category }) => ({ start, end, category }));
     }
 
     open(range) {
@@ -112,6 +129,7 @@ class PromptSegmentation {
             return;
         }
         this.run.disabled = !!this.job || !!this.editor.promptEdit || num_waiting_gens > 0;
+        this.edit.disabled = this.run.disabled || !this.ranges.length;
         this.clearButton.disabled = !this.job && !this.ranges.length;
         for (let range of this.ranges) {
             range.trash.disabled = !!this.editor.promptEdit;

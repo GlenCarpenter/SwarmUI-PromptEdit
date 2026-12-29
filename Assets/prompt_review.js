@@ -72,7 +72,7 @@ class PromptEditReview {
         dialog.innerHTML = `
             <div class="pp-review-body">
                 <h5 id="pp_review_title"></h5>
-                <label>How should this selection change?
+                <label><span></span>
                     <textarea class="auto-text auto-text-block" rows="2" maxlength="8192"
                         placeholder="Describe the change, then press Alt+Enter or Submit."></textarea>
                 </label>
@@ -128,16 +128,23 @@ class PromptEditReview {
 
     render(edit, message = '') {
         let selection = edit.selection;
+        let interactive = !!(selection || edit.segments);
         let original = selection ? edit.original.slice(selection.start, selection.end) : edit.original;
         let ready = !!edit.completion;
         let busy = !!(edit.pending || edit.running);
-        this.dialog.querySelector('h5').textContent = selection ? 'Edit Selection' : 'Review prompt';
-        this.instruction.parentElement.hidden = !selection;
+        this.dialog.querySelector('h5').textContent = edit.segments ? 'Edit Segments' : selection ? 'Edit Selection' : 'Review prompt';
+        this.instruction.parentElement.hidden = !interactive;
+        this.instruction.parentElement.querySelector('span').textContent = edit.segments
+            ? `Use ${edit.segments.length} labeled phrases to rewrite each highlighted section independently. Accepting clears highlights.`
+            : 'How should this selection change?';
+        this.instruction.placeholder = edit.segments
+            ? 'Remove the background, or organize the prompt into Markdown headings by category.'
+            : 'Describe the change, then press Alt+Enter or Submit.';
         this.instruction.disabled = busy;
         this.reference.container.hidden = !selection;
         this.reference.drop.disabled = this.reference.remove.disabled = busy;
-        this.submit.textContent = ready || !selection ? 'Regenerate' : 'Submit';
-        this.submit.disabled = busy || (!!selection && (this.reference.reader || !this.instruction.value.trim()));
+        this.submit.textContent = ready || !interactive ? 'Regenerate' : 'Submit';
+        this.submit.disabled = busy || (interactive && !this.instruction.value.trim()) || !!this.reference.reader;
         this.accept.hidden = this.result.hidden = !ready;
         this.status.textContent = message;
         if (ready) {
@@ -154,7 +161,7 @@ class PromptEditReview {
         if (ready) {
             this.accept.focus();
         }
-        else if (selection && !busy) {
+        else if (interactive && !busy) {
             this.instruction.focus();
         }
     }
