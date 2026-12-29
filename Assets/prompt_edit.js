@@ -56,6 +56,7 @@ class PromptEditor {
             else if (this.start != this.end && this.matchesEdit() && !this.promptEdit && !num_waiting_gens && !promptTabComplete.popover) {
                 this.clear();
                 this.promptEdit = { original: this.original, selection: { start: this.start, end: this.end }, instruction: '' };
+                this.review.reference.set(this.reference.image);
                 this.review.render(this.promptEdit);
                 this.updateEditControls();
             }
@@ -244,12 +245,7 @@ class PromptEditor {
                 <textarea id="pp_edit_instruction" class="auto-text auto-text-block" rows="3" maxlength="8192"
                     placeholder="Describe a new prompt if the positive prompt is empty, or request changes to it."
                     aria-describedby="pp_edit_status"></textarea>
-                <input type="file" id="pp_reference_file" accept="image/jpeg,image/png,image/webp" hidden>
-                <button type="button" id="pp_reference_drop" class="basic-button">
-                    <img alt="Reference preview" hidden>
-                    <span>Drop a reference image or click to browse (vision model required)</span>
-                </button>
-                <button type="button" class="basic-button" id="pp_reference_remove" hidden>Remove reference</button>
+                <div id="pp_reference" class="pp-reference"></div>
                 <label title="Also edit each nonempty Swarm section independently, with one extra model pass per section.">
                     <input type="checkbox" id="pp_edit_sub_prompts" autocomplete="off"> Process Sub-Prompts
                 </label>
@@ -268,7 +264,11 @@ class PromptEditor {
             this.review = new PromptEditReview(this);
             this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
-            this.bindReferenceImage();
+            this.reference = this.bindReferenceImage(this.editPanel.querySelector('#pp_reference'), () => {
+                if (!this.promptEdit?.selection) {
+                    this.discardPromptEdit('Prompt edit discarded because the reference image changed.');
+                }
+            });
             this.editInstruction.addEventListener('input', () => {
                 this.discardPromptEdit('Prompt edit discarded because edit instructions changed.');
                 this.updateEditControls();
@@ -291,59 +291,102 @@ class PromptEditor {
         this.updateEditControls();
     }
 
-    bindReferenceImage() {
-        let file = this.editPanel.querySelector('#pp_reference_file');
-        let drop = this.editPanel.querySelector('#pp_reference_drop');
-        let remove = this.editPanel.querySelector('#pp_reference_remove');
+    resizeReferenceImage(image, type) {
+        const maxPixels = 1_000_000;
+        let { naturalWidth: width, naturalHeight: height } = image;
+        if (width * height <= maxPixels) {
+            return image.src;
+        }
+        let scale = Math.sqrt(maxPixels / (width * height));
+        let canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(width * scale));
+        canvas.height = Math.max(1, Math.floor(height * scale));
+        let context = canvas.getContext('2d');
+        if (!context) {
+            throw new Error('Could not create a canvas for the reference image.');
+        }
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        let data = canvas.toDataURL(type, 0.95);
+        if (data === 'data:,') {
+            throw new Error('Could not encode the resized reference image.');
+        }
+        return data;
+    }
+
+    bindReferenceImage(container, onChange) {
+        container.innerHTML = `
+            <input type="file" id="${container.id}_file" accept="image/jpeg,image/png,image/webp" hidden>
+            <button type="button" id="${container.id}_drop" class="basic-button pp-reference-drop">
+                <img alt="Reference preview" hidden>
+                <span>Drop a reference image or click to browse (vision model required)</span>
+            </button>
+            <button type="button" class="basic-button" id="${container.id}_remove" hidden>Remove reference</button>`;
+        let file = container.querySelector('input');
+        let drop = container.querySelector('.pp-reference-drop');
+        let remove = container.querySelector(`#${container.id}_remove`);
         let preview = drop.querySelector('img');
         let label = drop.querySelector('span');
         let placeholder = label.textContent;
-        let reset = () => {
-            this.discardPromptEdit('Prompt edit discarded because the reference image changed.');
-            this.referenceReader?.abort();
-            this.referenceReader = null;
-            this.referenceImage = null;
-            preview.removeAttribute('src');
-            preview.hidden = remove.hidden = true;
-            label.textContent = placeholder;
+        let reference = { container, drop, remove, reader: null, image: null };
+        reference.set = (image = null) => {
+            reference.reader?.abort();
+            reference.reader = null;
+            reference.image = image;
+            if (image) {
+                preview.src = image.data;
+            }
+            else {
+                preview.removeAttribute('src');
+            }
+            preview.hidden = remove.hidden = !image;
+            label.textContent = image ? image.name : placeholder;
             file.value = '';
-            this.updateEditControls();
         };
         let load = files => {
+            if (drop.disabled) {
+                return;
+            }
             let image = files[0];
             if (files.length != 1 || !['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) {
                 file.value = '';
                 this.reportEditError('Choose one JPEG, PNG or WebP reference image.');
                 return;
             }
-            reset();
-            let reader = this.referenceReader = new FileReader();
+            reference.set();
+            let reader = reference.reader = new FileReader();
             label.textContent = 'Loading reference...';
             remove.hidden = false;
-            this.updateEditControls();
+            onChange();
             let fail = () => {
-                if (reader == this.referenceReader) {
-                    reset();
-                    this.reportEditError('Could not read the reference image.');
+                if (reader == reference.reader) {
+                    reference.set();
+                    onChange();
+                    this.reportEditError('Could not read or resize the reference image.');
                 }
             };
             reader.onerror = fail;
             reader.onload = () => {
                 preview.src = reader.result;
                 preview.decode().then(() => {
-                    if (reader != this.referenceReader) {
+                    if (reader != reference.reader) {
                         return;
                     }
-                    this.referenceReader = null;
-                    this.referenceImage = reader.result;
-                    preview.hidden = false;
-                    label.textContent = image.name;
-                    this.updateEditControls();
+                    return this.resizeReferenceImage(preview, image.type);
+                }).then(data => {
+                    if (reader != reference.reader) {
+                        return;
+                    }
+                    reference.set({ data, name: image.name });
+                    onChange();
                 }, fail);
             };
             reader.readAsDataURL(image);
         };
-        remove.addEventListener('click', reset);
+        remove.addEventListener('click', () => {
+            reference.set();
+            onChange();
+        });
         drop.addEventListener('click', () => file.click());
         file.addEventListener('change', () => {
             if (file.files.length) {
@@ -360,6 +403,7 @@ class PromptEditor {
             e.stopPropagation();
             load(e.dataTransfer.files);
         });
+        return reference;
     }
 
     applyPromptEdit() {
@@ -384,8 +428,8 @@ class PromptEditor {
         }
         this.editAutoApply.disabled = !!this.promptEdit;
         this.editSubPrompts.disabled = !!this.promptEdit || this.describingImage;
-        let ready = this.describingImage ? this.referenceImage || this.useImages?.checked : this.editInstruction.value.trim();
-        this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.referenceReader || !ready;
+        let ready = this.describingImage ? this.reference.image || this.useImages?.checked : this.editInstruction.value.trim();
+        this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
             : 'Describe a new prompt if the positive prompt is empty, or request changes to it.';
@@ -476,9 +520,10 @@ class PromptEditor {
         if (!input) {
             return;
         }
-        if (this.referenceImage) {
+        let reference = edit.selection ? this.review.reference : this.reference;
+        if (reference.image) {
             input.ppuseimages = true;
-            input.promptimages = [this.referenceImage, ...(input.promptimages || [])];
+            input.promptimages = [reference.image.data, ...(input.promptimages || [])];
         }
         let describing = !edit.selection && this.describingImage;
         if (describing && !input.promptimages?.length && !input.initimage && !input.videoendimage) {

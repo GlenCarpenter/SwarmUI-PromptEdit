@@ -672,22 +672,74 @@ async function run() {
 
     const drop = document.getElementById('pp_reference_drop');
     const remove = document.getElementById('pp_reference_remove');
-    function dropFile(file) {
+    function dropFile(file, target = drop) {
         const dataTransfer = new DataTransfer();
         dataTransfer.items.add(file);
-        drop.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
     }
     edit('  ', 0);
     instruction('Show this dog on a skateboard. Describe the dog in detail.');
     dropFile(new File(['not an image'], 'invalid.txt', { type: 'text/plain' }));
     check(errors.shift()?.includes('JPEG') && remove.hidden, 'reject unsupported references');
-    const png = await new Promise(resolve => document.createElement('canvas').toBlob(resolve));
+    const originalCanvas = document.createElement('canvas');
+    originalCanvas.width = 2000;
+    originalCanvas.height = 500;
+    const png = await new Promise(resolve => originalCanvas.toBlob(resolve));
     dropFile(new File([png], 'dog.png', { type: 'image/png' }));
     check(submit.disabled, 'wait for the dropped reference to decode');
     for (let i = 0; i < 30 && submit.disabled; i++) {
         await wait();
     }
     check(!drop.querySelector('img').hidden && drop.textContent.includes('dog.png'), 'show the decoded reference');
+    const selectionDrop = review.querySelector('#pp_selection_reference_drop');
+    const selectionRemove = review.querySelector('#pp_selection_reference_remove');
+    const mainImage = drop.querySelector('img').src;
+    check(mainImage === originalCanvas.toDataURL(), 'keep an exact 1 MP reference unchanged');
+    box.focus();
+    edit('A red dog outdoors.', 2, 9);
+    button.click();
+    check(review.open && selectionDrop.querySelector('img').src === mainImage && !selectionRemove.hidden,
+        'selection starts with the current edit reference');
+    submitSelection('Match the reference.');
+    const inherited = requests.shift();
+    check(inherited.input.promptimages[0] === mainImage && inherited.input.selected === 'red dog'
+        && selectionDrop.disabled && selectionRemove.disabled, 'lock the inherited selection reference during generation');
+    inherited.reply({ completion: 'brown dog' });
+    selectionRemove.click();
+    check(apply.hidden && edited.hidden && review.open && !remove.hidden, 'removing a selection reference invalidates only its preview');
+    reviewSubmit.click();
+    const withoutImage = requests.shift();
+    check(!withoutImage.input.promptimages && !withoutImage.input.ppuseimages, 'removed selection reference does not fall back to the main image');
+    withoutImage.reply({ completion: 'black dog' });
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 1800;
+    const otherImage = await new Promise(resolve => canvas.toBlob(resolve));
+    dropFile(new File([otherImage], 'other.png', { type: 'image/png' }), selectionDrop);
+    check(reviewSubmit.disabled && apply.hidden, 'wait for the selection reference and discard the previous preview');
+    for (let i = 0; i < 30 && reviewSubmit.disabled; i++) {
+        await wait();
+    }
+    reviewSubmit.click();
+    const guided = requests.shift();
+    const localImage = selectionDrop.querySelector('img').src;
+    check(guided.input.ppuseimages && guided.input.promptimages.length === 1 && guided.input.promptimages[0] === localImage
+        && localImage !== mainImage && !useImages.checked, 'send only the replacement reference without enabling global images');
+    const sentImage = new Image();
+    sentImage.src = guided.input.promptimages[0];
+    await sentImage.decode();
+    const pixels = sentImage.naturalWidth * sentImage.naturalHeight;
+    check(pixels <= 1_000_000 && pixels > 995_000 && Math.abs(sentImage.naturalWidth - sentImage.naturalHeight * 2 / 3) < 1,
+        'scale the submitted portrait reference to at most 1 MP without changing its proportions');
+    guided.reply({ completion: 'white dog' });
+    reviewSubmit.click();
+    const guidedRetry = requests.shift();
+    check(guidedRetry.input.promptimages[0] === localImage, 'reuse the local image on regeneration');
+    guidedRetry.reply({ completion: 'white dog' });
+    apply.click();
+    check(box.value === 'A white dog outdoors.' && drop.querySelector('img').src === mainImage
+        && !selectionDrop.querySelector('img').hasAttribute('src'), 'accept only the selection and clear its temporary reference');
+    edit('  ', 0);
     instruction('');
     check(submit.disabled, 'image alone does not submit in normal edit mode');
     editSystemPrompt.value = 'Image-to-Text';
@@ -697,7 +749,7 @@ async function run() {
     check(describe.input.ppeditsystemprompt === 'Image-to-Text' && describe.input.promptimages.length === 1
         && describe.input.editInstruction.includes('Describe') && describe.input.context === '', 'image-only description request');
     describe.reply({ completion: 'A dog sits in the foreground.' });
-    check(!edited.hidden && box.value === '  ', 'image description uses the existing preview');
+    check(!edited.hidden && box.value === '  ' && selectionDrop.parentElement.hidden, 'whole prompt reviews hide the selection dropzone');
     reviewCancel.click();
     instruction('Focus on the dog.');
     const withReference = startPromptEdit();

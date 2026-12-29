@@ -76,6 +76,7 @@ class PromptEditReview {
                     <textarea class="auto-text auto-text-block" rows="2" maxlength="8192"
                         placeholder="Describe the change, then press Alt+Enter or Submit."></textarea>
                 </label>
+                <div id="pp_selection_reference" class="pp-reference" hidden></div>
                 <div class="pp-diff">
                     <section><h6>− Original</h6><div id="pp_edit_original"></div></section>
                     <section><h6>+ Proposed</h6><div id="pp_edit_result"></div></section>
@@ -115,11 +116,14 @@ class PromptEditReview {
         });
         this.accept.onclick = () => editor.applyPromptEdit();
         this.submit.onclick = () => editor.submitReview();
-        this.instruction.oninput = () => {
+        let invalidate = () => {
             let edit = editor.promptEdit;
             edit.completion = null;
             this.render(edit);
         };
+        this.instruction.oninput = invalidate;
+        this.reference = editor.bindReferenceImage(dialog.querySelector('#pp_selection_reference'), invalidate);
+        this.reference.container.title = 'Replacing or removing this reference affects only this selection, not the Edit prompt card.';
     }
 
     render(edit, message = '') {
@@ -130,8 +134,10 @@ class PromptEditReview {
         this.dialog.querySelector('h5').textContent = selection ? 'Edit Selection' : 'Review prompt';
         this.instruction.parentElement.hidden = !selection;
         this.instruction.disabled = busy;
+        this.reference.container.hidden = !selection;
+        this.reference.drop.disabled = this.reference.remove.disabled = busy;
         this.submit.textContent = ready || !selection ? 'Regenerate' : 'Submit';
-        this.submit.disabled = busy || (!!selection && !this.instruction.value.trim());
+        this.submit.disabled = busy || (!!selection && (this.reference.reader || !this.instruction.value.trim()));
         this.accept.hidden = this.result.hidden = !ready;
         this.status.textContent = message;
         if (ready) {
@@ -154,6 +160,7 @@ class PromptEditReview {
     }
 
     close() {
+        this.reference.set();
         this.dialog.close();
         this.instruction.value = this.original.textContent = this.result.textContent = '';
         this.result.hidden = this.accept.hidden = true;

@@ -67,7 +67,12 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-#pp_reference_drop {
+.pp-reference {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+}
+.pp-reference-drop {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -78,7 +83,7 @@
     white-space: normal;
     overflow-wrap: anywhere;
 }
-#pp_reference_drop img {
+.pp-reference-drop img {
     max-width: 40%;
     max-height: 6rem;
     object-fit: contain;
