@@ -880,14 +880,19 @@ async function run() {
     apply.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.textContent === box.value, 'keep highlights aligned after replacing a segment');
     const deleteSelected = segmentCard.querySelector('#pp_delete_selected');
-    const checks = segmentCard.querySelectorAll('.pp-segment-row input[type=checkbox]');
-    check(checks.length === 3 && deleteSelected.disabled, 'bulk delete requires a selection');
-    checks[2].click();
-    checks[1].click();
-    check(deleteSelected.textContent.includes('(2)') && !requests.length, 'checking rows only updates the selected count');
+    const chips = segmentCard.querySelectorAll('.pp-segment-phrase');
+    check(chips.length === 3 && deleteSelected.disabled && !segmentCard.querySelector('.pp-segment-row input, .pp-segment-delete'),
+        'selectable chips replace row checkboxes and trash icons');
+    chips[0].click();
+    check(chips[0].ariaPressed === 'true' && !deleteSelected.disabled && !review.open, 'clicking a chip selects it without editing');
+    chips[0].click();
+    check(chips[0].ariaPressed === 'false' && deleteSelected.disabled, 'click again to deselect');
+    chips[2].click();
+    chips[1].click();
+    check(deleteSelected.textContent.includes('(2)') && !requests.length, 'selecting chips only updates the selected count');
     deleteSelected.click();
     const bulk = requests.shift();
-    check(!requests.length && deleteSelected.disabled && [...checks].every(c => c.disabled)
+    check(!requests.length && deleteSelected.disabled && [...chips].every(c => c.disabled)
         && bulk.input.editsegments.every(s => s.removed)
         && bulk.input.editsegments.map(s => box.value.slice(s.start, s.end)).join('|') === 'runs|sunlight',
         'send one ordered request for checked phrases across sections and lock controls');
@@ -895,16 +900,15 @@ async function run() {
     check(!review.open && !box.value.includes('runs') && deleteSelected.hidden, 'apply bulk deletion without review');
     undo.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3 && deleteSelected.disabled,
-        'one undo restores all phrases and resets checkboxes');
-    segmentCard.querySelector('.pp-segment-row input').click();
-    const quickDelete = segmentCard.querySelectorAll('.pp-segment-delete')[1];
+        'one undo restores all phrases and clears the selection');
+    segmentCard.querySelectorAll('.pp-segment-phrase')[1].click();
     autoApply.checked = false;
-    quickDelete.click();
+    deleteSelected.click();
     const quickRequest = requests.shift();
-    check(quickDelete.textContent.includes('Quick Delete') && segmentStatus.classList.contains('pp-busy')
+    check(segmentStatus.classList.contains('pp-busy')
         && segmentStatus.textContent.includes('Removing'), 'distinguish immediate deletion and show cleanup progress');
     const removed = quickRequest.input.editsegments;
-    check(quickDelete.disabled && !review.open && box.value.includes('runs') && removed.length === 1
+    check(deleteSelected.disabled && !review.open && box.value.includes('runs') && removed.length === 1
         && removed[0].removed && box.value.slice(removed[0].start, removed[0].end) === 'runs',
         'quick delete targets just one range and locks deletion during cleanup');
     quickRequest.reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
@@ -913,7 +917,8 @@ async function run() {
     undo.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3, 'undo restores quick deletion and highlights');
     segmentCard.querySelector('#pp_resegment_after_delete').click();
-    segmentCard.querySelectorAll('.pp-segment-delete')[1].click();
+    segmentCard.querySelectorAll('.pp-segment-phrase')[1].click();
+    deleteSelected.click();
     requests.shift().reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
     const refresh = requests.shift();
     check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Re-segmenting'), 'distinguish automatic re-segmentation');
@@ -921,7 +926,7 @@ async function run() {
         && refresh.input.pedsegmentationsystemprompt === 'Brief', 're-segment the cleaned prompt using current settings');
     refresh.reply({ segments: [{ start: 0, end: 8, category: 'Character' }] });
     check(!segmentStatus.classList.contains('pp-busy') && layer.children.length === 1 && layer.children[0].textContent === 'A kitten'
-        && segmentCard.querySelectorAll('.pp-segment-delete').length === 1, 'refresh highlights and quick delete buttons');
+        && segmentCard.querySelectorAll('.pp-segment-edit').length === 1, 'refresh highlights and chip controls');
     undo.click();
     check(layer.children.length === 3 && !requests.length, 'undo restores original highlights without another request');
     const referenceList = review.querySelector('#pp_review_segments ul');
@@ -951,7 +956,7 @@ async function run() {
     check(box.value === scene && layer.children[0].textContent === 'A dog', 'undo a segment rewrite with its earlier highlights');
     redo.click();
     check(layer.children.length === 3 && layer.textContent === box.value && !requests.length, 'redo restores highlights without inference');
-    segmentCard.querySelector('.pp-segment-row:last-child .pp-category').click();
+    segmentCard.querySelector('.pp-segment-row:last-child .pp-segment-edit').click();
     check(oldText.textContent === 'sunlight', 'later sub-prompt remains editable at its shifted offset');
     reviewCancel.click();
     const beforeBatch = box.value;
@@ -996,11 +1001,18 @@ async function run() {
     check(box.value === beforeBatch && !review.open && layer.children.length === 3, 'cancel discards staged removals without losing highlights');
     clearSegments.click();
     check(layer.hidden && !layer.textContent && box.value.includes('A kitten'), 'clear highlights without changing prompt text');
-    edit('dog '.repeat(100), 0);
+    edit('dog '.repeat(199), 0);
     segment.click();
     requests.shift().reply({ segments: Array.from({ length: 100 }, (_, i) =>
-        ({ start: i * 4, end: i * 4 + 3, category: 'Character' })) });
+        ({ start: i * 4, end: i === 99 ? box.value.length - 1 : i * 4 + 3, category: 'Character' })) });
     const phraseList = segmentCard.querySelector('.pp-segment-list');
+    const longChip = phraseList.lastElementChild;
+    const [phrase, pencil] = longChip.children;
+    const icon = pencil.getBoundingClientRect();
+    check(phrase.textContent === 'dog '.repeat(100).trim() && phrase.offsetHeight > pencil.offsetHeight * 2
+        && phraseList.scrollWidth <= phraseList.clientWidth
+        && icon.top - longChip.getBoundingClientRect().top < 10 && pencil.querySelector('svg'),
+        'long phrase-only chips wrap with pencil at the top');
     check(phraseList.scrollHeight > phraseList.clientHeight
         && [...phraseList.querySelectorAll('button')].every(row => row.clientHeight >= row.scrollHeight),
         'long segment lists scroll without shrinking or clipping individual rows');
@@ -1014,7 +1026,7 @@ async function run() {
     referenceList.firstElementChild.querySelector('button').click();
     check(apply.hidden && edited.hidden && !reviewSubmit.disabled, 'further chip removals invalidate the proposed rewrite');
     reviewCancel.click();
-    phraseList.querySelector('.pp-category').click();
+    phraseList.querySelector('.pp-segment-edit').click();
     check(referenceList.parentElement.hidden && !referenceList.children.length, 'hide segment references in individual selection edits');
     reviewCancel.click();
     edit('Only phrase', 0);

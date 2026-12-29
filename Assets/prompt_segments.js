@@ -13,7 +13,7 @@ class PromptSegmentation {
         this.card.id = 'pp_segmentation';
         this.card.innerHTML = `
             <h6>Prompt Segmentation</h6>
-            <small>Highlight phrases without changing the prompt. Click a highlight to edit it, or hold Alt while clicking to place the cursor.</small>
+            <small>Click a chip to select or deselect it for deletion. Click its pencil or a prompt highlight to edit. Alt-click a highlight to place the cursor.</small>
             <div class="pp-segment-key"></div>
             <label title="Include the text after Swarm section markers. Tags themselves are always skipped.">
                 <input type="checkbox" id="pp_segment_subprompts" autocomplete="off"> Process Sub-Prompts
@@ -31,7 +31,7 @@ class PromptSegmentation {
             <div class="pp-prompt-toolbar pp-segment-header">
                 <small role="status" aria-live="polite"></small>
                 <button type="button" class="basic-button" id="pp_delete_selected" hidden disabled
-                    title="Quick Delete all checked phrases and apply the cleanup without review.">Delete Selected</button>
+                    title="Quick Delete selected phrases and apply the cleanup without review.">Delete Selected</button>
             </div>
             <div class="pp-segment-list"></div>`;
         this.run = this.card.querySelector('#pp_segment');
@@ -96,12 +96,12 @@ class PromptSegmentation {
         return trash;
     }
 
-    quickDelete(single) {
+    quickDelete() {
         this.update();
         if (this.edit.disabled) {
             return;
         }
-        let segments = this.ranges.filter(range => single ? range === single : range.checkbox.checked)
+        let segments = this.ranges.filter(range => range.button.ariaPressed === 'true')
             .map(({ start, end, category }) => ({ start, end, category, removed: true }));
         if (!segments.length) {
             return;
@@ -151,12 +151,12 @@ class PromptSegmentation {
         this.status.classList.toggle('pp-busy', !!this.job || !!this.editor.promptEdit?.quickDelete);
         this.edit.disabled = this.run.disabled || !this.ranges.length;
         let count = 0;
-        for (let { trash, checkbox } of this.ranges) {
-            if (checkbox.checked) {
+        for (let { button, pencil } of this.ranges) {
+            if (button.ariaPressed === 'true') {
                 count++;
             }
-            if (trash.disabled !== this.edit.disabled) {
-                trash.disabled = checkbox.disabled = this.edit.disabled;
+            if (button.disabled !== this.edit.disabled) {
+                button.disabled = pencil.disabled = this.edit.disabled;
             }
         }
         this.deleteSelected.hidden = !this.ranges.length;
@@ -234,23 +234,30 @@ class PromptSegmentation {
             this.layer.append(this.original.slice(cursor, start), mark);
             let button = document.createElement('button');
             button.type = 'button';
-            button.className = 'basic-button pp-category';
-            button.style.setProperty('--pp-color', color);
-            button.textContent = `${translate(category)}: ${text}`;
-            button.title = button.textContent;
-            let trash = PromptSegmentation.deleteButton('Quick delete: remove this phrase and apply an AI cleanup of this section without review', button.title);
-            trash.append(translate('Quick Delete'));
-            let checkbox = document.createElement('input');
-            checkbox.type = 'checkbox';
-            checkbox.title = translate('Select for bulk Quick Delete');
-            checkbox.setAttribute('aria-label', `${checkbox.title}: ${button.title}`);
-            checkbox.onchange = () => this.update();
-            let range = { start, end, category, mark, trash, checkbox };
+            button.className = 'pp-segment-phrase';
+            button.textContent = text;
+            button.title = `${translate(category)}: ${text}`;
+            button.setAttribute('aria-label', button.title);
+            button.ariaPressed = 'false';
+            button.onclick = () => {
+                button.ariaPressed = button.ariaPressed === 'true' ? 'false' : 'true';
+                this.update();
+            };
+            let pencil = document.createElement('button');
+            pencil.type = 'button';
+            pencil.className = 'pp-segment-edit';
+            pencil.title = translate('Edit this phrase');
+            pencil.setAttribute('aria-label', `${pencil.title}: ${button.title}`);
+            pencil.innerHTML = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4"/>
+            </svg>`;
+            let range = { start, end, category, mark, button, pencil };
             this.ranges.push(range);
-            button.onclick = () => this.open(range);
-            trash.onclick = () => this.quickDelete(range);
-            let row = createDiv(null, 'pp-segment-row');
-            row.append(button, trash, checkbox);
+            pencil.onclick = () => this.open(range);
+            let row = createDiv(null, 'pp-segment-chip pp-segment-row');
+            row.style.backgroundColor = color;
+            row.append(button, pencil);
             this.list.append(row);
             cursor = end;
         }
@@ -261,7 +268,7 @@ class PromptSegmentation {
         this.layer.append(this.original.slice(cursor));
         this.layer.hidden = false;
         this.list.scrollTop = scrollTop;
-        this.status.textContent = `Segments: ${this.ranges.length}. Choose a phrase to edit.`;
+        this.status.textContent = `Segments: ${this.ranges.length}`;
         this.update();
         this.render();
     }

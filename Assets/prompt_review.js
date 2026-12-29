@@ -142,6 +142,7 @@ class PromptEditReview {
 
     addChip(edit, segment) {
         let chip = document.createElement('li');
+        chip.className = 'pp-segment-chip';
         chip.style.backgroundColor = this.categories.get(segment.category);
         chip.title = translate(segment.category);
         let text = edit.original.slice(segment.start, segment.end);
