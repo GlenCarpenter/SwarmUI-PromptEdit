@@ -350,6 +350,12 @@ button.prompt-predict-preview:disabled {
 .pp-review-body .pp-prompt-toolbar {
     justify-content: flex-end;
 }
+.pp-review-body [role="status"]:not(:empty):not(.pp-busy) {
+    border-inline-start: 0.25rem solid #e4a22b;
+    padding: 0.5rem;
+    background: rgb(228 162 43 / 12%);
+    font-weight: bold;
+}
 #pp_review_segments .pp-segment-key {
     margin-top: 0.35rem;
 }

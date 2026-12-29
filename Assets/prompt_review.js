@@ -212,7 +212,8 @@ class PromptEditReview {
         this.instruction.disabled = busy;
         this.reference.container.hidden = !selection;
         this.reference.drop.disabled = this.reference.remove.disabled = busy;
-        this.submit.textContent = ready || !interactive ? 'Regenerate' : edit.segments ? 'Rewrite Segments' : 'Edit Selection';
+        let retrySelection = selection && !busy && !ready && message;
+        this.submit.textContent = retrySelection ? 'Try Again' : ready || !interactive ? 'Regenerate' : edit.segments ? 'Rewrite Segments' : 'Edit Selection';
         this.status.classList.toggle('pp-busy', busy);
         this.submit.disabled = busy || (interactive && !this.instruction.value.trim() && !edit.segments?.some(s => s.removed)) || !!this.reference.reader;
         this.accept.hidden = this.result.hidden = !ready;
@@ -242,6 +243,9 @@ class PromptEditReview {
         this.segmentList.nextElementSibling.hidden = !edit.segments?.every(s => s.removed);
         if (ready) {
             this.accept.focus();
+        }
+        else if (retrySelection) {
+            this.submit.focus();
         }
         else if (interactive && !busy && !this.segmentList.contains(document.activeElement)) {
             this.instruction.focus();

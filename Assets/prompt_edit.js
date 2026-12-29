@@ -833,7 +833,9 @@ class PromptEditor {
                         this.reportEditError('The edited prompt is empty, exceeds 8192 characters, or changes prompt tags. Try different edit instructions.');
                     }
                     else if (text.trim() == original.trim()) {
-                        this.retryOrDismiss('No changes returned. Try different edit instructions.');
+                        this.retryOrDismiss(edit.selection
+                            ? 'No changes: the model returned the original selection. Try again or specify what to replace and what to use instead.'
+                            : 'No changes returned. Try different edit instructions.');
                     }
                     else {
                         edit.completion = text;
@@ -864,7 +866,9 @@ class PromptEditor {
 
     retryOrDismiss(message) {
         if (this.review.dialog.open) {
+            this.editStatus.textContent = message;
             this.review.render(this.promptEdit, message);
+            this.updateEditControls();
         }
         else {
             this.discardPromptEdit(message);

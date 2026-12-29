@@ -11,6 +11,12 @@ Use **Edit Selection** when the rest of the prompt should stay exactly as writte
 
 The model receives the selected text, not the surrounding prompt. Supply any necessary context in the instructions. This tool uses **Edit System Prompt** and always requires review, even when automatic application is on. The dialog remembers its own last instructions separately from **Edit Segments**.
 
+## If the model returns the original selection
+
+**No changes** means the model returned the same wording, ignoring surrounding whitespace. Nothing was applied. Choose **Try Again** to repeat the request, or revise the instructions first. For a theme change, name the details that should change and the ones to keep. For example:
+
+> Replace every insect-themed storefront with a diner or cafe. Invent new names, neon slogans, logos, and window displays. Keep the street layout, sign colors, and wet pavement.
+
 ## Use a different reference for one edit
 
 The dialog starts with the [Edit Prompt reference](edit-prompt.md#use-a-reference-image), if present. With a vision-capable model, drop a JPEG, PNG, or WebP into the dialog and try `Match the dog's markings to the reference.`

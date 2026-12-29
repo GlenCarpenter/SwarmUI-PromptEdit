@@ -379,7 +379,17 @@ async function run() {
     check(rewrite.input.editInstruction === 'Make it later.', 'selection instructions sent separately');
     check(rewrite.input.selected === 'at sunset' && rewrite.input.context === '' && !rewrite.input.after,
         'only send selected text, without either side of the prompt');
-    rewrite.reply({ completion: 'at dusk' });
+    rewrite.reply({ completion: 'at sunset' });
+    check(review.open && edited.hidden && apply.hidden && box.value.includes('at sunset')
+        && review.querySelector('[role=status]').textContent.includes('model returned the original selection')
+        && document.getElementById('pp_edit_status').textContent.includes('No changes')
+        && reviewSubmit.textContent === 'Try Again' && !reviewSubmit.disabled && !requests.length,
+        'explain an unchanged selection without applying it or retrying automatically');
+    reviewSubmit.click();
+    const retrySelection = requests.shift();
+    check(retrySelection.input.selected === 'at sunset' && retrySelection.input.editInstruction === 'Make it later.',
+        'retry the same selection and instructions');
+    retrySelection.reply({ completion: 'at dusk' });
     check(review.open && oldText.querySelector('del').textContent === 'sunset' && edited.querySelector('ins').textContent === 'dusk'
         && box.value.includes('sunset') && document.activeElement === apply, 'word diff requires acceptance even with auto apply on');
     reviewSubmit.click();
