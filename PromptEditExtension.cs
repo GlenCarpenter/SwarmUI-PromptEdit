@@ -106,53 +106,53 @@ public class PromptEditExtension : Extension
             return param;
         }
         // Swarm derives IDs from names. Keep the registered prefix for saved values and hide it in the tab.
-        model = Register<string>(new("[PP] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
+        model = Register<string>(new("[PED] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
             UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session)]));
-        encoderType = Register<string>(new("[PP] Encoder Type",
+        encoderType = Register<string>(new("[PED] Encoder Type",
             "Only used for a separate encoder. Leave Auto for weight detection, or choose the loader type required by your encoder.",
             "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
-        editSystemPrompt = Register<string>(new("[PP] Edit System Prompt", "Guides manual edits and selection rewrites. Choose Image-to-Text to describe a reference image instead of rewriting the positive prompt. Does not affect suggestions.",
+        editSystemPrompt = Register<string>(new("[PED] Edit System Prompt", "Guides manual edits and selection rewrites. Choose Image-to-Text to describe a reference image instead of rewriting the positive prompt. Does not affect suggestions.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User, editing: true).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
-        Register<string>(new("[PP] Edit Instructions", "Instructions for editing or creating the positive prompt.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
-        Register<bool>(new("[PP] Edit Process Sub-Prompts", "Apply edit instructions independently to each Swarm section.", "false"));
-        Register<bool>(new("[PP] Automatically Apply Edits", "Apply whole-prompt edits without review.", "false"));
-        Register<string>(new("[PP] Edit Selection Instructions", "Last instructions used in the Edit Selection dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
-        Register<string>(new("[PP] Edit Segments Instructions", "Last instructions used in the Edit Segments dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
-        Register<bool>(new("[PP] Segmentation Process Sub-Prompts", "Include Swarm sub-prompts when highlighting phrases.", "false"));
-        Register<bool>(new("[PP] Re-segment After Quick Delete", "Refresh highlights after Quick Delete with an extra model pass.", "false"));
-        Register<string>(new("[PP] Segmentation System Prompt", "Instructions for grouping and categorizing highlighted phrases.",
+        Register<string>(new("[PED] Edit Instructions", "Instructions for editing or creating the positive prompt.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
+        Register<bool>(new("[PED] Edit Process Sub-Prompts", "Apply edit instructions independently to each Swarm section.", "false"));
+        Register<bool>(new("[PED] Automatically Apply Edits", "Apply whole-prompt edits without review.", "false"));
+        Register<string>(new("[PED] Edit Selection Instructions", "Last instructions used in the Edit Selection dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
+        Register<string>(new("[PED] Edit Segments Instructions", "Last instructions used in the Edit Segments dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
+        Register<bool>(new("[PED] Segmentation Process Sub-Prompts", "Include Swarm sub-prompts when highlighting phrases.", "false"));
+        Register<bool>(new("[PED] Re-segment After Quick Delete", "Refresh highlights after Quick Delete with an extra model pass.", "false"));
+        Register<string>(new("[PED] Segmentation System Prompt", "Instructions for grouping and categorizing highlighted phrases.",
             "Split this image prompt into meaningful phrases that can be edited independently. "
             + "Keep modifiers with their subjects. Separate physical appearance, clothing, actions and surroundings. "
             + "Classify camera angle and framing as Composition, artistic medium as Style and props as Objects. "
             + "Use only these categories: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Other. Skip punctuation and connectors between phrases.",
             ViewType: ParamViewType.BIG));
-        Register<bool>(new("[PP] Enable Suggestions", "Show inline completions as you type in the positive prompt.", "false"));
-        useImages = Register<bool>(new("[PP] Suggestions Use Images",
+        Register<bool>(new("[PED] Enable Suggestions", "Show inline completions as you type in the positive prompt.", "false"));
+        useImages = Register<bool>(new("[PED] Suggestions Use Images",
             "Send attached prompt images, Init Image and Video End Image with inline suggestions only. Requires a vision-capable model. Manual edits use only their reference dropzone.", "false"));
-        systemPrompt = Register<string>(new("[PP] Suggestions System Prompt", "Sets the style of inline suggestions only. Choose None to omit the system message, or Edit to manage saved suggestion prompts.",
+        systemPrompt = Register<string>(new("[PED] Suggestions System Prompt", "Sets the style of inline suggestions only. Choose None to omit the system message, or Edit to manage saved suggestion prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
-        preset = Register<string>(new("[PP] Suggestions Preset", "Overrides Temperature and Top P for suggestions only and sets Max Tokens. Choose Custom to use global sampling. Short, Medium and Long add editable length guidance.",
+        preset = Register<string>(new("[PED] Suggestions Preset", "Overrides Temperature and Top P for suggestions only and sets Max Tokens. Choose Custom to use global sampling. Short, Medium and Long add editable length guidance.",
             "Medium", GetValues: session => [.. PresetsFor(session?.User).Properties().Select(p => p.Name), "Custom"], ValidateValues: false));
-        additionalInstructions = Register<string>(new("[PP] Suggestions Additional Instructions",
+        additionalInstructions = Register<string>(new("[PED] Suggestions Additional Instructions",
             "Add guidance for inline suggestions, such as 'Focus on lighting'. This supplements the suggestion system prompt without changing the saved version.",
             "", IgnoreIf: "", ViewType: ParamViewType.BIG));
-        temperature = Register<double>(new("[PP] Temperature", "Lower values favor predictable wording. Raise this for more varied phrasing.",
+        temperature = Register<double>(new("[PED] Temperature", "Lower values favor predictable wording. Raise this for more varied phrasing.",
             "0.45", Min: 0.01, Max: 2, Step: 0.01));
-        topK = Register<int>(new("[PP] Top K", "Limits each choice to the K most likely tokens. Lower values narrow the choices. Set to 0 to disable this filter.",
+        topK = Register<int>(new("[PED] Top K", "Limits each choice to the K most likely tokens. Lower values narrow the choices. Set to 0 to disable this filter.",
             "40", Min: 0, Max: 1000));
-        topP = Register<double>(new("[PP] Top P", "Keeps the most likely tokens until their combined probability reaches this value. Lower values reduce variety. Set to 1 to disable this filter.",
+        topP = Register<double>(new("[PED] Top P", "Keeps the most likely tokens until their combined probability reaches this value. Lower values reduce variety. Set to 1 to disable this filter.",
             "0.9", Min: 0, Max: 1, Step: 0.01));
-        minP = Register<double>(new("[PP] Min P", "Filters out unlikely tokens relative to the most likely one. At 0.05, a token needs at least 5% of the leading token's probability. Set to 0 to disable.",
+        minP = Register<double>(new("[PED] Min P", "Filters out unlikely tokens relative to the most likely one. At 0.05, a token needs at least 5% of the leading token's probability. Set to 0 to disable.",
             "0.05", Min: 0, Max: 1, Step: 0.01));
-        repetitionPenalty = Register<double>(new("[PP] Repetition Penalty", "Values above 1 discourage repeated wording. Too high can suppress intentional repeats such as names. Use 1 for no penalty.",
+        repetitionPenalty = Register<double>(new("[PED] Repetition Penalty", "Values above 1 discourage repeated wording. Too high can suppress intentional repeats such as names. Use 1 for no penalty.",
             "1.05", Min: 0.01, Max: 5, Step: 0.01));
-        maxTokens = Register<int>(new("[PP] Suggestions Max Tokens", "Maximum output per inline suggestion, not a word count or target length. A token can be part of a word. Manual edits use a separate 8192-token budget per pass.",
+        maxTokens = Register<int>(new("[PED] Suggestions Max Tokens", "Maximum output per inline suggestion, not a word count or target length. A token can be part of a word. Manual edits use a separate 8192-token budget per pass.",
             "24", Min: 1, Max: 512));
-        Register<int>(new("[PP] Suggestions Typing Delay (ms)", "How long to wait after typing or moving the cursor before requesting an inline suggestion. Increase this to send fewer requests while typing.",
+        Register<int>(new("[PED] Suggestions Typing Delay (ms)", "How long to wait after typing or moving the cursor before requesting an inline suggestion. Increase this to send fewer requests while typing.",
             "500", Min: 100, Max: 5000));
-        thinking = Register<bool>(new("[PP] Thinking", "Lets supported models reason before answering. This can slow responses and use up the output budget, especially for short suggestions.", "false"));
+        thinking = Register<bool>(new("[PED] Thinking", "Lets supported models reason before answering. This can slow responses and use up the output budget, especially for short suggestions.", "false"));
     }
 
     private static JObject ReadLibrary(User user, string key)
@@ -400,10 +400,10 @@ public class PromptEditExtension : Extension
     [API.APIDescription("Creates, edits or segments a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"segments\": [{\"start\":0,\"end\":5,\"category\":\"Style\"}], \"generation_active\": true or \"interrupted\": true")]
     public Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before an insertion or legacy rewrite, or the entire prompt including tags for a full edit. Leave empty for instruction-driven selection edits or prompt creation. The combined prompt limit is 8192 characters.")] string context,
-        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppsuggestionsuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For segment edits, pass editsegments as ordered ranges with optional removed:true to exclude a phrase from model context.")] JObject raw,
+        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With pedsuggestionsuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For segment edits, pass editsegments as ordered ranges with optional removed:true to exclude a phrase from model context.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
-        [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses ppeditsystemprompt and an 8192-token budget.")] string editInstruction = "",
+        [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses pededitsystemprompt and an 8192-token budget.")] string editInstruction = "",
         [API.APIParameter("Include Swarm sub-prompts in an edit or segmentation.")] bool processSubPrompts = false,
         [API.APIParameter("Nonempty system prompt requests text-only semantic segmentation instead of completion. Returns UTF-16 ranges with exclusive ends.")] string segmentationPrompt = "")
     {
@@ -429,7 +429,7 @@ public class PromptEditExtension : Extension
         if (!string.IsNullOrWhiteSpace(editInstruction) && selected == "" && after == ""
             && context is { Length: <= 8192 } && context.Contains('<'))
         {
-            return EditSections(context, processSubPrompts && raw["ppeditsystemprompt"]?.ToString() != ImageToText,
+            return EditSections(context, processSubPrompts && raw["pededitsystemprompt"]?.ToString() != ImageToText,
                 (text, _) => Complete(session, text, raw, "", "", editInstruction));
         }
         return Complete(session, context, raw, selected, after, editInstruction);
@@ -821,8 +821,8 @@ public class PromptEditExtension : Extension
                 }
                 // Suggestion libraries predate the scoped Swarm parameter names.
                 input.Set(maxTokens, values.Value<int>("ppmaxtokens"));
-                input.Set(temperature, values.Value<double>(temperature.Type.ID));
-                input.Set(topP, values.Value<double>(topP.Type.ID));
+                input.Set(temperature, values.Value<double>("pptemperature"));
+                input.Set(topP, values.Value<double>("pptopp"));
             }
             string choice = input.Get(editing ? editSystemPrompt : systemPrompt, "Default");
             if (editSegments is not null && choice == ImageToText)

@@ -195,7 +195,7 @@ class PromptSegmentation {
             }
             editor.request();
         };
-        genericRequest('PromptPredictComplete', { ...input, ppsuggestionsuseimages: false, ...job },
+        genericRequest('PromptPredictComplete', { ...input, pedsuggestionsuseimages: false, ...job },
             data => finish(data), 0, error => finish(null, error));
     }
 

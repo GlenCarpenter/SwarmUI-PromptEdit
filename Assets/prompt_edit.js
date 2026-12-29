@@ -275,17 +275,17 @@ class PromptEditor {
         }
         let params = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptedit');
         this.migrateParameterMemory(params);
-        this.editSystemPrompt = getRequiredElementById('input_ppeditsystemprompt');
+        this.editSystemPrompt = getRequiredElementById('input_pededitsystemprompt');
         this.layoutTab(panel);
         this.bindCardParameters(params);
-        document.getElementById('input_ppsuggestionsadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
+        document.getElementById('input_pedsuggestionsadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
         for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
-            let suggestionOnly = ['ppsuggestionspreset', 'ppsuggestionssystemprompt', 'ppsuggestionsadditionalinstructions', 'ppsuggestionstypingdelayms', 'ppsuggestionsmaxtokens', 'ppsuggestionsuseimages'].includes(id);
+            let suggestionOnly = ['pedsuggestionspreset', 'pedsuggestionssystemprompt', 'pedsuggestionsadditionalinstructions', 'pedsuggestionstypingdelayms', 'pedsuggestionsmaxtokens', 'pedsuggestionsuseimages'].includes(id);
             document.getElementById(`input_${id}`)?.addEventListener('change', suggestionOnly ? this.onSuggestionChange : this.onSettingChange);
             document.getElementById(`input_${id}_toggle`)?.addEventListener('change', this.onSettingChange);
         }
-        this.useImages = document.getElementById('input_ppsuggestionsuseimages');
+        this.useImages = document.getElementById('input_pedsuggestionsuseimages');
         for (let id of ['alt_prompt_image_area', 'input_initimage', 'input_videoendimage']) {
             let element = document.getElementById(id);
             if (element) {
@@ -297,21 +297,21 @@ class PromptEditor {
 
     migrateParameterMemory(params) {
         let oldSwitches = {
-            ppenablesuggestions: 'group_toggle_promptpredict',
-            ppeditprocesssubprompts: 'pp_edit_sub_prompts',
-            ppautomaticallyapplyedits: 'pp_edit_auto_apply',
-            ppsegmentationprocesssubprompts: 'pp_segment_subprompts',
-            ppresegmentafterquickdelete: 'pp_resegment_after_delete'
+            pedenablesuggestions: 'group_toggle_promptpredict',
+            pededitprocesssubprompts: 'pp_edit_sub_prompts',
+            pedautomaticallyapplyedits: 'pp_edit_auto_apply',
+            pedsegmentationprocesssubprompts: 'pp_segment_subprompts',
+            pedresegmentafterquickdelete: 'pp_resegment_after_delete'
         };
         for (let param of params) {
-            let oldKey = oldSwitches[param.id];
-            if (param.id.startsWith('ppsuggestions')) {
-                oldKey = `lastparam_input_${param.id.replace('ppsuggestions', 'pp')}`;
+            let oldKeys = [`lastparam_input_${param.id.replace(/^ped/, 'pp')}`];
+            if (param.id.startsWith('pedsuggestions')) {
+                oldKeys.push(`lastparam_input_${param.id.replace('pedsuggestions', 'pp')}`);
             }
-            if (!oldKey) {
-                continue;
+            else if (oldSwitches[param.id]) {
+                oldKeys.push(oldSwitches[param.id]);
             }
-            let value = getCookie(oldKey);
+            let value = oldKeys.map(key => getCookie(key)).find(Boolean);
             if (!value) {
                 continue;
             }
@@ -325,7 +325,9 @@ class PromptEditor {
                 }
                 triggerChangeFor(input);
             }
-            deleteCookie(oldKey);
+            for (let key of oldKeys) {
+                deleteCookie(key);
+            }
         }
     }
 
@@ -335,15 +337,15 @@ class PromptEditor {
         this.cardBindings = new AbortController();
         let options = { signal: this.cardBindings.signal };
         let cards = new Map([
-            ['ppenablesuggestions', this.suggestions],
-            ['ppeditinstructions', this.editInstruction],
-            ['ppeditprocesssubprompts', this.editSubPrompts],
-            ['ppautomaticallyapplyedits', this.editAutoApply],
-            ['ppsegmentationprocesssubprompts', this.segmentation.include],
-            ['ppresegmentafterquickdelete', this.segmentation.resegmentAfterDelete],
-            ['ppsegmentationsystemprompt', this.segmentation.instructions],
-            ['ppeditselectioninstructions', null],
-            ['ppeditsegmentsinstructions', null]
+            ['pedenablesuggestions', this.suggestions],
+            ['pededitinstructions', this.editInstruction],
+            ['pededitprocesssubprompts', this.editSubPrompts],
+            ['pedautomaticallyapplyedits', this.editAutoApply],
+            ['pedsegmentationprocesssubprompts', this.segmentation.include],
+            ['pedresegmentafterquickdelete', this.segmentation.resegmentAfterDelete],
+            ['pedsegmentationsystemprompt', this.segmentation.instructions],
+            ['pededitselectioninstructions', null],
+            ['pededitsegmentsinstructions', null]
         ]);
         // Do not include unrelated drafts or dialog instructions in prediction requests.
         this.settings = params.filter(param => !cards.has(param.id));
@@ -373,20 +375,20 @@ class PromptEditor {
     layoutTab(panel) {
         if (!panel.querySelector('.pp-section')) {
             let displayNames = {
-                ppsuggestionspreset: 'Suggestion Preset',
-                ppsuggestionssystemprompt: 'Suggestions System Prompt',
-                ppsuggestionsadditionalinstructions: 'Additional Instructions',
-                ppsuggestionsmaxtokens: 'Max Tokens',
-                ppsuggestionstypingdelayms: 'Typing Delay (ms)',
-                ppsuggestionsuseimages: 'Use Images'
+                pedsuggestionspreset: 'Suggestion Preset',
+                pedsuggestionssystemprompt: 'Suggestions System Prompt',
+                pedsuggestionsadditionalinstructions: 'Additional Instructions',
+                pedsuggestionsmaxtokens: 'Max Tokens',
+                pedsuggestionstypingdelayms: 'Typing Delay (ms)',
+                pedsuggestionsuseimages: 'Use Images'
             };
             let sections = [
                 ['Edit prompt', 'Describe a change to the positive prompt, or leave the prompt empty to create one from instructions.',
-                    ['ppeditsystemprompt']],
+                    ['pededitsystemprompt']],
                 ['Suggestions', 'Enable inline completions as you type. Press Tab to accept or Escape to dismiss. These settings do not affect manual edits.',
-                    ['ppsuggestionspreset', 'ppsuggestionssystemprompt', 'ppsuggestionsadditionalinstructions', 'ppsuggestionsuseimages', 'ppsuggestionsmaxtokens', 'ppsuggestionstypingdelayms']],
+                    ['pedsuggestionspreset', 'pedsuggestionssystemprompt', 'pedsuggestionsadditionalinstructions', 'pedsuggestionsuseimages', 'pedsuggestionsmaxtokens', 'pedsuggestionstypingdelayms']],
                 ['Parameters', 'Global settings affect edits, suggestions and segmentation. Manual edits have a separate budget of 8192 tokens per pass.',
-                    ['ppmodel', 'ppencodertype', 'ppthinking']]
+                    ['pedmodel', 'pedencodertype', 'pedthinking']]
             ];
             for (let [title, help, ids] of sections) {
                 let section = document.createElement('section');
@@ -407,7 +409,7 @@ class PromptEditor {
                     let advanced = document.createElement('details');
                     advanced.innerHTML = '<summary>Advanced Settings</summary>';
                     let controls = createDiv(null, 'pp-sampling');
-                    this.addParameterControls(panel, controls, ['pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty'], displayNames);
+                    this.addParameterControls(panel, controls, ['pedtemperature', 'pedtopk', 'pedtopp', 'pedminp', 'pedrepetitionpenalty'], displayNames);
                     advanced.append(controls);
                     section.append(advanced);
                 }
@@ -426,7 +428,7 @@ class PromptEditor {
             }
             let label = box.querySelector('.auto-input-name .translate');
             let registered = label?.dataset.pretranslated || control.dataset.name;
-            let name = displayNames[id] || registered?.replace(/^\[PP\] /, '');
+            let name = displayNames[id] || registered?.replace(/^\[PED\] /, '');
             if (name) {
                 control.dataset.name = name;
                 for (let target of [label, panel.querySelector(`#popover_input_${id} b`)]) {
@@ -762,7 +764,7 @@ class PromptEditor {
             return;
         }
         let image = edit.segments ? null : (edit.selection ? this.review.reference : this.reference).image;
-        input.ppsuggestionsuseimages = !!image;
+        input.pedsuggestionsuseimages = !!image;
         if (image) {
             input.promptimages = [image.data];
         }
@@ -937,7 +939,7 @@ class PromptEditor {
         this.timer = setTimeout(() => {
             this.pending = true;
             this.request();
-        }, Number(getRequiredElementById('input_ppsuggestionstypingdelayms').value));
+        }, Number(getRequiredElementById('input_pedsuggestionstypingdelayms').value));
     }
 
     showPreview(label, disabled = false) {
@@ -996,8 +998,8 @@ class PromptEditor {
         for (let param of this.settings) {
             input[param.id] = getInputVal(getRequiredElementById(`input_${param.id}`), true);
         }
-        if (!input.ppmodel || input.ppmodel == '(None)' || input.ppmodel == 'default') {
-            input.ppmodel = 'default';
+        if (!input.pedmodel || input.pedmodel == '(None)' || input.pedmodel == 'default') {
+            input.pedmodel = 'default';
             input.model = document.getElementById('input_model')?.value;
             if (!input.model) {
                 onError('Select a diffusion model or choose a separate Prompt Edit encoder.');
@@ -1044,7 +1046,7 @@ class PromptEditor {
         if (!input) {
             return;
         }
-        if (input.ppsuggestionsuseimages === true) {
+        if (input.pedsuggestionsuseimages === true) {
             this.addImageContext(input);
         }
         input.context = context;

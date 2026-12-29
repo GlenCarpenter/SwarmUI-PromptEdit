@@ -5,7 +5,7 @@ class PromptLibraryEditor {
         this.kind = kind;
         this.key = this.presets ? 'presets' : 'prompts';
         this.prefix = this.presets ? 'pp_preset' : editing ? 'pp_edit_prompt' : 'pp_prompt';
-        this.dropdownId = this.presets ? 'input_ppsuggestionspreset' : editing ? 'input_ppeditsystemprompt' : 'input_ppsuggestionssystemprompt';
+        this.dropdownId = this.presets ? 'input_pedsuggestionspreset' : editing ? 'input_pededitsystemprompt' : 'input_pedsuggestionssystemprompt';
         this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : editing ? ['Default', 'Image-to-Text'] : ['Default'];
         postParamBuildSteps.push(() => this.attach());
     }
@@ -40,8 +40,8 @@ class PromptLibraryEditor {
     }
 
     bindPresets(dropdown) {
-        let tokens = getRequiredElementById('input_ppsuggestionsmaxtokens');
-        let instructions = getRequiredElementById('input_ppsuggestionsadditionalinstructions');
+        let tokens = getRequiredElementById('input_pedsuggestionsmaxtokens');
+        let instructions = getRequiredElementById('input_pedsuggestionsadditionalinstructions');
         let lengths = new Map([
             ['Short', 'Use just a few descriptive words.'],
             ['Medium', 'Use one short descriptive phrase.'],
@@ -82,8 +82,8 @@ class PromptLibraryEditor {
             }
             this.entries = data.presets;
             // Preserve numeric settings remembered before the dropdown existed.
-            if (dropdown.value == 'Medium' && !getCookie('lastparam_input_ppsuggestionspreset')
-                && getCookie('lastparam_input_ppsuggestionsmaxtokens') && !matches(this.entries.Medium)) {
+            if (dropdown.value == 'Medium' && !getCookie('lastparam_input_pedsuggestionspreset')
+                && getCookie('lastparam_input_pedsuggestionsmaxtokens') && !matches(this.entries.Medium)) {
                 dropdown.value = Object.keys(this.entries).find(name => matches(this.entries[name])) ?? 'Custom';
                 triggerChangeFor(dropdown);
             }
@@ -214,7 +214,7 @@ class PromptLibraryEditor {
         this.save.textContent = readOnly ? 'Edit Copy' : 'Save';
         for (let input of this.inputs) {
             input.readOnly = readOnly;
-            let paramId = input.name == 'ppmaxtokens' ? 'ppsuggestionsmaxtokens' : input.name;
+            let paramId = input.name == 'ppmaxtokens' ? 'pedsuggestionsmaxtokens' : input.name.replace(/^pp/, 'ped');
             let value = this.presets ? this.entries[name]?.[input.name] ?? getRequiredElementById(`input_${paramId}`).value : this.entries[name] ?? '';
             input.value = value;
             input.defaultValue = input.value;

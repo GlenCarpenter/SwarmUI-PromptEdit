@@ -4,7 +4,7 @@ Create or edit the Generate tab's positive prompt with natural-language instruct
 
 ## Setup
 
-1. Install this folder under `SwarmUI/src/Extensions/SwarmUI-PromptEdit` and restart SwarmUI with recompilation. Reload the browser. If upgrading from Prompt Predict, update the existing installation in place rather than installing a second copy. Saved system prompts and suggestion presets are retained. SwarmUI derives parameter IDs from names, so reselect the renamed **[PP] Suggestions** fields in older SwarmUI presets and save them again.
+1. Install this folder under `SwarmUI/src/Extensions/SwarmUI-PromptEdit` and restart SwarmUI with recompilation. Reload the browser. If upgrading from Prompt Predict, update the existing installation in place rather than installing a second copy. Saved system prompts and suggestion presets are retained. SwarmUI derives parameter IDs from names, so reselect the **[PED]** fields in older SwarmUI presets that used **[PP]** and save them again.
 2. Use a recent ComfyUI with `CLIPLoader`, `PrimitiveStringMultiline`, `TextGenerateV2` (or `TextGenerate` with system prompt support), and Swarm's `SwarmAddSaveMetadataWS` output node. For externally managed ComfyUI, install Swarm's common nodes there too. GGUF files additionally require `CLIPLoaderGGUF` from ComfyUI-GGUF.
 3. Open **Generate → Bottom Bar → Prompt Edit**. Editing requires image generation and model parameter permissions, but does not require enabling **Suggestions**.
 4. Under **Parameters**, **Model** defaults to **Same as the diffusion model**. This uses the selected base model's text encoder, including enabled text encoder overrides. The encoder must support text generation. Ordinary CLIP-only encoders cannot generate text.

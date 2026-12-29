@@ -164,7 +164,7 @@ class PromptEditReview {
         let selection = edit.selection;
         let interactive = !!(selection || edit.segments);
         if (interactive && !this.dialog.open) {
-            this.instructionParam = getRequiredElementById(selection ? 'input_ppeditselectioninstructions' : 'input_ppeditsegmentsinstructions');
+            this.instructionParam = getRequiredElementById(selection ? 'input_pededitselectioninstructions' : 'input_pededitsegmentsinstructions');
             this.instruction.value = this.instructionParam.value;
         }
         let original = selection ? edit.original.slice(selection.start, selection.end) : edit.original;
