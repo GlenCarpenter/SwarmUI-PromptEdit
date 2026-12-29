@@ -44,7 +44,7 @@ Click **Segment Prompt** in the **Prompt Segmentation** card to highlight editab
 - **Delete a phrase:** Click the trash icon beside a phrase to immediately remove it and its leading spaces or tabs from the prompt. Line breaks and neighboring highlights are preserved.
 - **Clear Segments** removes the highlights or discards a pending result. It never modifies the prompt. Typing directly in the prompt clears the analysis; click **Segment Prompt** again to refresh it.
 
-Only exact, unambiguous matches in the original text are highlighted. Models can miss or misclassify phrases. If the response isn't usable, try the default segmentation instructions or a model that follows JSON output instructions. The prompt limit is 8192 characters.
+Phrases are matched in reading order, ignoring case but preserving the original text. If the model numbers phrases instead of input sections, matching still skips tags and excluded sections. Ambiguous or rewritten phrases are left unhighlighted. If the response isn't usable, try the default segmentation instructions or a model that follows JSON output instructions. The prompt limit is 8192 characters.
 
 ## Controls
 
