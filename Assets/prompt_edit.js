@@ -537,13 +537,16 @@ class PromptEditor {
     }
 
     applyPromptEdit() {
-        if (!this.promptEditIsCurrent() || !this.promptEdit.completion) {
+        if (!this.promptEditIsCurrent() || this.promptEdit.completion == null) {
             this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
             return;
         }
-        let { completion, selection } = this.promptEdit;
+        let { completion, selection, quickDelete } = this.promptEdit;
         this.discardPromptEdit('Edited prompt applied.');
         this.replacePrompt(completion, selection?.start ?? 0, selection?.end ?? this.box.value.length, selection);
+        if (quickDelete && this.segmentation.resegmentAfterDelete.checked && this.box.value.trim()) {
+            this.segmentation.start();
+        }
     }
 
     replacePrompt(text, start, end, selection) {
@@ -552,7 +555,7 @@ class PromptEditor {
         this.box.setRangeText(text, start, end, 'end');
         this.history.record();
         if (selection) {
-            this.segmentation.replace(selection, text);
+            this.segmentation.replace(selection);
         }
         triggerChangeFor(this.box);
     }
@@ -610,6 +613,9 @@ class PromptEditor {
         }
         if (edit.selection || edit.segments) {
             edit.instruction = this.review.instruction.value.trim();
+            if (!edit.instruction && edit.segments?.some(s => s.removed)) {
+                edit.instruction = 'Smooth out the remaining text. Repair grammar, punctuation and transitions without adding new details.';
+            }
             if (!edit.instruction) {
                 return;
             }
@@ -708,7 +714,8 @@ class PromptEditor {
                     if (text && edit.selection) {
                         text = original.match(/^\s*/)[0] + text + original.match(/\s*$/)[0];
                     }
-                    if (!text || edit.original.length - original.length + text.length > 8192
+                    let cleared = edit.segments?.some(s => s.removed) && data.cleared === true && text === '';
+                    if ((!text && !cleared) || edit.original.length - original.length + text.length > 8192
                         || (edit.selection ? /[<>]/.test(text) : this.promptTags(text) != this.promptTags(original))) {
                         this.reportEditError('The edited prompt is empty, exceeds 8192 characters, or changes prompt tags. Try different edit instructions.');
                     }
@@ -717,7 +724,7 @@ class PromptEditor {
                     }
                     else {
                         edit.completion = text;
-                        if (!edit.selection && !edit.segments && this.editAutoApply.checked) {
+                        if (edit.quickDelete || (!edit.selection && !edit.segments && this.editAutoApply.checked)) {
                             this.applyPromptEdit();
                         }
                         else {

@@ -81,6 +81,11 @@ class PromptEditReview {
                     <section><h6>− Original</h6><div id="pp_edit_original"></div></section>
                     <section><h6>+ Proposed</h6><div id="pp_edit_result"></div></section>
                 </div>
+                <section id="pp_review_segments" hidden>
+                    <h6 id="pp_review_segments_title">Segments to include</h6>
+                    <ul tabindex="0" aria-labelledby="pp_review_segments_title"></ul>
+                    <small hidden>No chips remaining. Unlabeled text and Swarm tags are kept.</small>
+                </section>
                 <div role="status" aria-live="polite"></div>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_review_submit">Submit</button>
@@ -92,6 +97,9 @@ class PromptEditReview {
         this.instruction = dialog.querySelector('textarea');
         this.original = dialog.querySelector('#pp_edit_original');
         this.result = dialog.querySelector('#pp_edit_result');
+        this.segmentList = dialog.querySelector('#pp_review_segments ul');
+        this.segmentList.before(editor.segmentation.key.cloneNode(true));
+        this.categories = editor.segmentation.categories;
         this.status = dialog.querySelector('[role=status]');
         this.submit = dialog.querySelector('#pp_review_submit');
         this.accept = dialog.querySelector('#pp_edit_apply');
@@ -126,16 +134,36 @@ class PromptEditReview {
         this.reference.container.title = 'Replacing or removing this reference affects only this selection, not the Edit prompt card.';
     }
 
+    addChip(edit, segment) {
+        let chip = document.createElement('li');
+        chip.style.backgroundColor = this.categories.get(segment.category);
+        chip.title = translate(segment.category);
+        let text = edit.original.slice(segment.start, segment.end);
+        let phrase = document.createElement('span');
+        phrase.textContent = text;
+        let trash = PromptSegmentation.deleteButton('Exclude this phrase from the rewrite', `${chip.title}: ${text}`);
+        trash.onclick = () => {
+            segment.removed = true;
+            edit.completion = null;
+            let neighbor = chip.nextElementSibling || chip.previousElementSibling;
+            chip.remove();
+            this.render(edit, 'Phrase excluded. Submit to preview the rewrite.');
+            neighbor?.querySelector('button').focus({ preventScroll: true });
+        };
+        chip.append(phrase, trash);
+        this.segmentList.append(chip);
+    }
+
     render(edit, message = '') {
         let selection = edit.selection;
         let interactive = !!(selection || edit.segments);
         let original = selection ? edit.original.slice(selection.start, selection.end) : edit.original;
-        let ready = !!edit.completion;
+        let ready = edit.completion != null;
         let busy = !!(edit.pending || edit.running);
         this.dialog.querySelector('h5').textContent = edit.segments ? 'Edit Segments' : selection ? 'Edit Selection' : 'Review prompt';
         this.instruction.parentElement.hidden = !interactive;
         this.instruction.parentElement.querySelector('span').textContent = edit.segments
-            ? `Use ${edit.segments.length} labeled phrases to rewrite each highlighted section independently. Accepting clears highlights.`
+            ? 'Describe a change or remove chips below. Leave instructions blank after removing chips to smooth out the remaining text.'
             : 'How should this selection change?';
         this.instruction.placeholder = edit.segments
             ? 'Remove the background, or organize the prompt into Markdown headings by category.'
@@ -144,9 +172,9 @@ class PromptEditReview {
         this.reference.container.hidden = !selection;
         this.reference.drop.disabled = this.reference.remove.disabled = busy;
         this.submit.textContent = ready || !interactive ? 'Regenerate' : 'Submit';
-        this.submit.disabled = busy || (interactive && !this.instruction.value.trim()) || !!this.reference.reader;
+        this.submit.disabled = busy || (interactive && !this.instruction.value.trim() && !edit.segments?.some(s => s.removed)) || !!this.reference.reader;
         this.accept.hidden = this.result.hidden = !ready;
-        this.status.textContent = message;
+        this.status.textContent = ready && edit.completion === '' ? 'Accepting this change will clear the positive prompt.' : message;
         if (ready) {
             renderPromptDiff(this.original, this.result, original, edit.completion);
             this.original.closest('.pp-diff').scrollTop = 0;
@@ -156,8 +184,18 @@ class PromptEditReview {
             this.result.textContent = '';
         }
         if (!this.dialog.open) {
+            this.segmentList.parentElement.hidden = !edit.segments;
+            for (let segment of edit.segments || []) {
+                this.addChip(edit, segment);
+            }
             this.dialog.showModal();
+            this.segmentList.scrollTop = 0;
         }
+        for (let button of this.segmentList.querySelectorAll('button')) {
+            button.disabled = busy;
+        }
+        this.segmentList.hidden = !!edit.segments && !this.segmentList.childElementCount;
+        this.segmentList.nextElementSibling.hidden = !this.segmentList.hidden;
         if (ready) {
             this.accept.focus();
         }
@@ -168,6 +206,7 @@ class PromptEditReview {
 
     close() {
         this.reference.set();
+        this.segmentList.replaceChildren();
         this.dialog.close();
         this.instruction.value = this.original.textContent = this.result.textContent = '';
         this.result.hidden = this.accept.hidden = true;

@@ -142,18 +142,28 @@
 .pp-segment-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
     gap: 0.25rem;
 }
 .pp-segment-delete {
     display: grid;
     place-items: center;
-    min-width: 2rem;
+    flex: none;
+    padding: 0.3rem;
+    border: 0;
+    border-radius: 50%;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+}
+.pp-segment-delete:disabled {
+    opacity: 0.5;
 }
 .pp-segment-delete:hover:not(:disabled) {
     background-color: #a52a32;
     color: white;
 }
-.pp-segment-list .pp-category {
+.pp-segment-list button.pp-category {
     min-width: 0;
     text-align: left;
     white-space: nowrap;
@@ -280,6 +290,33 @@ button.prompt-predict-preview:disabled {
 }
 .pp-review-body .pp-prompt-toolbar {
     justify-content: flex-end;
+}
+#pp_review_segments .pp-segment-key {
+    margin-top: 0.35rem;
+}
+#pp_review_segments ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    overflow: auto;
+    max-height: min(24vh, 14rem);
+    margin: 0.35rem 0 0;
+    padding: 0.3rem;
+    list-style: none;
+}
+#pp_review_segments li {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 0.15rem 0.25rem 0.15rem 0.75rem;
+    border-radius: 1rem;
+    color: #141414;
+}
+#pp_review_segments li span {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 .pp-review-body h5, .pp-review-body h6 {
     margin: 0;

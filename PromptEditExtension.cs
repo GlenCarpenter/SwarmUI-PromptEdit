@@ -386,7 +386,7 @@ public class PromptEditExtension : Extension
     [API.APIDescription("Creates, edits or segments a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"segments\": [{\"start\":0,\"end\":5,\"category\":\"Style\"}], \"generation_active\": true or \"interrupted\": true")]
     public Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before an insertion or legacy rewrite, or the entire prompt including tags for a full edit. Leave empty for instruction-driven selection edits or prompt creation. The combined prompt limit is 8192 characters.")] string context,
-        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For text-only segment edits, pass editsegments as the ordered ranges returned by segmentation.")] JObject raw,
+        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For segment edits, pass editsegments as ordered ranges with optional removed:true to exclude a phrase from model context.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
         [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses ppeditsystemprompt and an 8192-token budget.")] string editInstruction = "",
@@ -564,7 +564,7 @@ public class PromptEditExtension : Extension
         }
 
         // Validate all ranges before scheduling any work. Always take the text from the original, never from the client labels.
-        Queue<(int Start, string Category, string Text)> highlights = new();
+        Queue<(int Start, int End, string Category, bool Removed)> highlights = new();
         if (segments is not null)
         {
             int previousEnd = 0, tagIndex = 0;
@@ -573,6 +573,7 @@ public class PromptEditExtension : Extension
                 if (item is not JObject range || range["start"]?.Type != JTokenType.Integer || range["end"]?.Type != JTokenType.Integer
                     || !int.TryParse(range["start"].ToString(), out int start) || !int.TryParse(range["end"].ToString(), out int end)
                     || start < previousEnd || end <= start || end > prompt.Length || string.IsNullOrWhiteSpace(prompt[start..end])
+                    || range["removed"] is { Type: not JTokenType.Boolean }
                     || range["category"]?.Type != JTokenType.String || range["category"].ToString() is not { Length: > 0 and <= 64 } category)
                 {
                     return new() { ["error"] = "Invalid segment ranges. Segment the prompt again." };
@@ -585,17 +586,40 @@ public class PromptEditExtension : Extension
                 {
                     return new() { ["error"] = "A segment overlaps a Swarm tag. Segment the prompt again." };
                 }
-                highlights.Enqueue((start, category, prompt[start..end]));
+                highlights.Enqueue((start, end, category, range.Value<bool>("removed")));
                 previousEnd = end;
             }
         }
-        StringBuilder result = new(), source = new(), trailing = new();
-        int last = 0, sectionStart = 0, edited = 0;
-        bool global = true;
+        StringBuilder result = new(), source = new(), trailing = new(), retained = new();
+        JArray labels = segments is null ? null : new JArray();
+        int last = 0, edited = 0;
+        bool global = true, removed = false;
         tags.Add((prompt.Length, prompt.Length));
         foreach ((int from, int to) in tags)
         {
-            string chunk = prompt[last..from];
+            // Remove excluded phrases from both the plain text and the fallback used when the model returns it unchanged.
+            int chunkStart = retained.Length;
+            while (highlights.TryPeek(out var highlight) && highlight.Start < from)
+            {
+                highlights.Dequeue();
+                if (highlight.Removed)
+                {
+                    int cut = highlight.Start;
+                    while (cut > last && prompt[cut - 1] is ' ' or '\t')
+                    {
+                        cut--;
+                    }
+                    retained.Append(prompt, last, cut - last);
+                    last = highlight.End;
+                    removed = true;
+                }
+                else
+                {
+                    labels.Add(new JObject { ["category"] = highlight.Category, ["text"] = prompt[highlight.Start..highlight.End] });
+                }
+            }
+            retained.Append(prompt, last, from - last);
+            string chunk = retained.ToString(chunkStart, retained.Length - chunkStart);
             if (source.Length > 0 && chunk.Length > 0 && !char.IsWhiteSpace(source[^1]) && !char.IsWhiteSpace(chunk[0]))
             {
                 source.Append(' ');
@@ -610,10 +634,11 @@ public class PromptEditExtension : Extension
                 {
                     result.Append(source).Append(tag);
                     source.Clear();
-                    sectionStart = to;
+                    retained.Clear();
                 }
                 else
                 {
+                    retained.Append(tag);
                     if (trailing.Length > 0)
                     {
                         trailing.Append(' ');
@@ -622,21 +647,23 @@ public class PromptEditExtension : Extension
                 }
                 continue;
             }
-            string original = prompt[sectionStart..from];
+            string original = retained.ToString();
             string plain = source.ToString().Trim();
-            JArray labels = null;
-            if (segments is not null)
-            {
-                labels = [];
-                while (highlights.TryPeek(out var highlight) && highlight.Start < from)
-                {
-                    labels.Add(new JObject { ["category"] = highlight.Category, ["text"] = highlight.Text });
-                    highlights.Dequeue();
-                }
-            }
             // A prompt containing only control tags can still be created from instructions.
-            bool creating = global && tag.Length == 0 && plain.Length == 0;
-            if (labels is { Count: 0 } || (plain.Length == 0 && !creating))
+            bool creating = segments is null && global && tag.Length == 0 && plain.Length == 0;
+            if (removed && !Regex.IsMatch(plain, @"[^\s\p{P}]"))
+            {
+                edited++;
+                // A list of deleted phrases can leave only separators. Keep tags and line breaks intact.
+                int pos = 0;
+                foreach ((int start, int end) in TopLevelTags(original))
+                {
+                    result.Append(Regex.Replace(original[pos..start], @"[\p{P} \t]+", "")).Append(original[start..end]);
+                    pos = end;
+                }
+                result.Append(Regex.Replace(original[pos..], @"[\p{P} \t]+", ""));
+            }
+            else if ((!removed && labels is { Count: 0 }) || (plain.Length == 0 && !creating))
             {
                 result.Append(original);
             }
@@ -678,7 +705,9 @@ public class PromptEditExtension : Extension
             }
             result.Append(tag);
             global = false;
-            sectionStart = to;
+            removed = false;
+            labels = segments is null ? null : new JArray();
+            retained.Clear();
             source.Clear();
             trailing.Clear();
         }
@@ -689,6 +718,10 @@ public class PromptEditExtension : Extension
         if (result.Length > 8192)
         {
             return new() { ["error"] = "The edited prompt exceeds 8192 characters. Ask for a shorter edit." };
+        }
+        if (segments is not null && string.IsNullOrWhiteSpace(result.ToString()))
+        {
+            return new() { ["completion"] = "", ["cleared"] = true };
         }
         return new() { ["completion"] = result.ToString() };
     }

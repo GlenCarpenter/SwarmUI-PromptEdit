@@ -797,7 +797,7 @@ async function run() {
     clearSegments.click();
     globalSegments.reply({ segments: [{ start: 0, end: 5, category: 'Character' }] });
     check(layer.hidden && box.value === scene, 'clearing pending segmentation ignores the late result');
-    segmentCard.querySelector('input').click();
+    segmentCard.querySelector('#pp_segment_subprompts').click();
     segment.click();
     const allSegments = requests.shift();
     check(allSegments.input.processSubPrompts, 'include Swarm sub-prompts on request');
@@ -822,19 +822,55 @@ async function run() {
     segmentEdit.reply({ completion: 'A kitten' });
     apply.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.textContent === box.value, 'keep highlights aligned after replacing a segment');
-    const deleteAction = segmentCard.querySelector('.pp-segment-row:nth-child(2) .pp-segment-delete');
-    check(deleteAction.title.includes('from the prompt'), 'trash tooltip explains that it changes the prompt');
+    const quickDelete = segmentCard.querySelectorAll('.pp-segment-delete')[1];
+    autoApply.checked = false;
+    quickDelete.click();
+    const quickRequest = requests.shift();
+    const removed = quickRequest.input.editsegments;
+    check(quickDelete.disabled && !review.open && box.value.includes('runs') && removed.length === 1
+        && removed[0].removed && box.value.slice(removed[0].start, removed[0].end) === 'runs',
+        'quick delete targets just one range and locks deletion during cleanup');
+    quickRequest.reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
+    check(!review.open && !requests.length && box.value === 'A kitten <lora:dog:1>\n<refiner>in sunlight',
+        'quick delete applies the cleaned section without review even with auto-apply off');
+    undo.click();
+    check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3, 'undo restores quick deletion and highlights');
+    segmentCard.querySelector('#pp_resegment_after_delete').click();
+    segmentCard.querySelectorAll('.pp-segment-delete')[1].click();
+    requests.shift().reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
+    const refresh = requests.shift();
+    check(refresh.input.context === box.value && !box.value.includes('runs') && refresh.input.processSubPrompts
+        && refresh.input.segmentationPrompt === allSegments.input.segmentationPrompt, 're-segment the cleaned prompt using current settings');
+    refresh.reply({ segments: [{ start: 0, end: 8, category: 'Character' }] });
+    check(layer.children.length === 1 && layer.children[0].textContent === 'A kitten'
+        && segmentCard.querySelectorAll('.pp-segment-delete').length === 1, 'refresh highlights and quick delete buttons');
+    undo.click();
+    check(layer.children.length === 3 && !requests.length, 'undo restores original highlights without another request');
+    const referenceList = review.querySelector('#pp_review_segments ul');
+    editSegments.click();
+    const deleteAction = referenceList.children[1].querySelector('button');
+    check(deleteAction.title.includes('Exclude') && review.querySelectorAll('.pp-segment-key .pp-category').length === 9
+        && referenceList.children[1].querySelector('span').textContent === 'runs' && referenceList.children[1].style.backgroundColor
+        !== referenceList.children[0].style.backgroundColor, 'colored phrase-only chips have a legend and removal tooltip');
     deleteAction.click();
+    check(referenceList.children.length === 2 && !reviewSubmit.disabled && box.value.includes('runs') && layer.children.length === 3,
+        'removing a chip stages a change without altering the prompt and allows submitting without instructions');
+    reviewSubmit.click();
+    const cleanup = requests.shift();
+    check(cleanup.input.editsegments[1].removed && cleanup.input.editInstruction.includes('Smooth')
+        && referenceList.querySelector('button').disabled, 'send the removed range for filtering, with cleanup instructions and locked chips');
+    cleanup.reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
+    check(box.value.includes('runs') && !apply.hidden, 'removals require review before changing the prompt');
+    apply.click();
     check(!review.open && box.value === 'A kitten <lora:dog:1>\n<refiner>in sunlight'
-        && layer.textContent === box.value && layer.children.length === 2, 'delete only the phrase and its leading space, preserving tags and remaining highlights');
+        && layer.hidden, 'accept the rewrite as a single change, preserving tags');
     undo.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3 && layer.children[1].textContent === 'runs',
         'undo deletion restores the phrase and segment boundaries');
     undo.click();
     check(box.value === scene && layer.children[0].textContent === 'A dog', 'undo a segment rewrite with its earlier highlights');
     redo.click();
-    redo.click();
-    check(layer.children.length === 2 && layer.textContent === box.value && !requests.length, 'redo restores highlights without inference');
+    check(layer.children.length === 3 && layer.textContent === box.value && !requests.length, 'redo restores highlights without inference');
     segmentCard.querySelector('.pp-segment-row:last-child .pp-category').click();
     check(oldText.textContent === 'sunlight', 'later sub-prompt remains editable at its shifted offset');
     reviewCancel.click();
@@ -844,12 +880,16 @@ async function run() {
     editSegments.click();
     check(review.open && review.querySelector('h5').textContent === 'Edit Segments' && reviewSubmit.disabled
         && oldText.textContent === beforeBatch && selectionDrop.parentElement.hidden, 'edit segments has its own instructions and full original');
+    check(referenceList.children.length === 3 && referenceList.firstElementChild.querySelector('span').textContent === 'A kitten'
+        && referenceList.lastElementChild.querySelector('span').textContent === 'sunlight', 'show the current chips on reopening');
+    referenceList.children[1].querySelector('button').click();
     submitSelection('Organize into Markdown.');
     const batch = requests.shift();
     check(batch.input.context === beforeBatch && !batch.input.ppuseimages && !batch.input.selected
         && batch.input.editInstruction === 'Organize into Markdown.'
         && JSON.stringify(batch.input.editsegments) === JSON.stringify([
             { start: 0, end: 8, category: 'Character' },
+            { start: 9, end: 13, category: 'Action', removed: true },
             { start: beforeBatch.indexOf('sunlight'), end: beforeBatch.length, category: 'Lighting' }
         ]), 'send only current labeled ranges after other edits and deletions');
     batch.reply({ completion: markdown });
@@ -857,34 +897,55 @@ async function run() {
         'always review a Markdown rewrite without prematurely clearing highlights');
     reviewSubmit.click();
     const retryBatch = requests.shift();
-    check(retryBatch.input.context === beforeBatch && retryBatch.input.editsegments.length === 2,
-        'regenerate using original segment context');
+    check(retryBatch.input.context === beforeBatch && retryBatch.input.editsegments[1].removed,
+        'regenerate with the same exclusion');
     retryBatch.reply({ completion: markdown });
     apply.click();
     check(box.value === markdown && editSegments.disabled && layer.hidden, 'accept a combined rewrite and invalidate obsolete highlights');
     undo.click();
-    check(box.value === beforeBatch && !editSegments.disabled && layer.children.length === 2, 'one undo restores text and highlights');
+    check(box.value === beforeBatch && !editSegments.disabled && layer.children.length === 3, 'one undo restores text and highlights');
     autoApply.checked = false;
     editSegments.click();
+    referenceList.firstElementChild.querySelector('button').click();
     submitSelection('Remove the background.');
     reviewCancel.click();
     requests.shift().reply({ completion: markdown });
-    check(box.value === beforeBatch && !review.open && layer.children.length === 2, 'ignore cancelled segment rewrite without losing highlights');
+    check(box.value === beforeBatch && !review.open && layer.children.length === 3, 'cancel discards staged removals without losing highlights');
     clearSegments.click();
     check(layer.hidden && !layer.textContent && box.value.includes('A kitten'), 'clear highlights without changing prompt text');
-    edit('dog '.repeat(17), 0);
+    edit('dog '.repeat(100), 0);
     segment.click();
-    requests.shift().reply({ segments: Array.from({ length: 17 }, (_, i) =>
+    requests.shift().reply({ segments: Array.from({ length: 100 }, (_, i) =>
         ({ start: i * 4, end: i * 4 + 3, category: 'Character' })) });
     const phraseList = segmentCard.querySelector('.pp-segment-list');
     check(phraseList.scrollHeight > phraseList.clientHeight
         && [...phraseList.querySelectorAll('button')].every(row => row.clientHeight >= row.scrollHeight),
         'long segment lists scroll without shrinking or clipping individual rows');
-    edit('First line\n  Second line', 0);
+    editSegments.click();
+    check(referenceList.children.length === 100 && referenceList.clientHeight > 0 && referenceList.scrollHeight > referenceList.clientHeight,
+        'long chip lists scroll inside the review dialog');
+    referenceList.scrollTop = 50;
+    submitSelection('Reorganize the phrases.');
+    requests.shift().reply({ completion: 'Reorganized.' });
+    check(referenceList.scrollTop > 0 && referenceList.children.length === 100, 'preserve the chips and scroll position during review');
+    referenceList.firstElementChild.querySelector('button').click();
+    check(apply.hidden && edited.hidden && !reviewSubmit.disabled, 'further chip removals invalidate the proposed rewrite');
+    reviewCancel.click();
+    phraseList.querySelector('.pp-category').click();
+    check(referenceList.parentElement.hidden && !referenceList.children.length, 'hide segment references in individual selection edits');
+    reviewCancel.click();
+    edit('Only phrase', 0);
     segment.click();
-    requests.shift().reply({ segments: [{ start: 13, end: 24, category: 'Other' }] });
-    phraseList.querySelector('.pp-segment-delete').click();
-    check(box.value === 'First line\n' && layer.hidden && clearSegments.disabled, 'remove leading spaces but preserve the newline when deleting the last segment');
+    requests.shift().reply({ segments: [{ start: 0, end: 11, category: 'Other' }] });
+    editSegments.click();
+    referenceList.querySelector('button').click();
+    reviewSubmit.click();
+    requests.shift().reply({ completion: '', cleared: true });
+    check(!apply.hidden && oldText.textContent === 'Only phrase' && box.value === 'Only phrase', 'preview intentional removal of all text');
+    apply.click();
+    check(box.value === '' && layer.hidden && clearSegments.disabled, 'accept intentional empty result');
+    undo.click();
+    check(box.value === 'Only phrase' && layer.children.length === 1, 'undo restores all removed text and chips');
     segment.click();
     edit('Changed while segmenting', 0);
     requests.shift().reply({ segments: [{ start: 0, end: 5, category: 'Character' }] });

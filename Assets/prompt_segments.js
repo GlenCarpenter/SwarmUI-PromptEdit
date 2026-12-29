@@ -16,7 +16,10 @@ class PromptSegmentation {
             <small>Highlight phrases without changing the prompt. Click a highlight to edit it, or hold Alt while clicking to place the cursor.</small>
             <div class="pp-segment-key"></div>
             <label title="Include the text after Swarm section markers. Tags themselves are always skipped.">
-                <input type="checkbox" autocomplete="off"> Process Sub-Prompts
+                <input type="checkbox" id="pp_segment_subprompts" autocomplete="off"> Process Sub-Prompts
+            </label>
+            <label title="Run Segment Prompt again after Quick Delete applies. This uses one extra model pass to refresh highlights and the phrase list.">
+                <input type="checkbox" id="pp_resegment_after_delete" autocomplete="off"> Re-segment after Quick Delete
             </label>
             <details>
                 <summary>Segmentation System Prompt</summary>
@@ -34,16 +37,17 @@ class PromptSegmentation {
         this.run = this.card.querySelector('#pp_segment');
         this.edit = this.card.querySelector('#pp_edit_segments');
         this.clearButton = this.card.querySelector('#pp_clear_segments');
-        this.include = this.card.querySelector('input');
+        this.include = this.card.querySelector('#pp_segment_subprompts');
+        this.resegmentAfterDelete = this.card.querySelector('#pp_resegment_after_delete');
         this.instructions = this.card.querySelector('textarea');
         this.status = this.card.querySelector('[role=status]');
         this.list = this.card.querySelector('.pp-segment-list');
-        let key = this.card.querySelector('.pp-segment-key');
+        this.key = this.card.querySelector('.pp-segment-key');
         for (let [name, color] of this.categories) {
             let label = createSpan(null, 'pp-category');
             label.style.setProperty('--pp-color', color);
             label.textContent = translate(name);
-            key.append(label);
+            this.key.append(label);
         }
         let defaultPrompt = 'Split this image prompt into meaningful phrases that can be edited independently. '
             + 'Keep modifiers with their subjects. Separate physical appearance, clothing, actions and surroundings. '
@@ -86,6 +90,35 @@ class PromptSegmentation {
         });
     }
 
+    static deleteButton(title, phrase) {
+        let trash = document.createElement('button');
+        trash.type = 'button';
+        trash.className = 'pp-segment-delete';
+        trash.title = translate(title);
+        trash.setAttribute('aria-label', `${trash.title}: ${phrase}`);
+        trash.innerHTML = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+        </svg>`;
+        return trash;
+    }
+
+    quickDelete(range) {
+        this.update();
+        if (this.edit.disabled || !this.ranges.includes(range)) {
+            return;
+        }
+        let { start, end, category } = range;
+        this.editor.clear();
+        this.editor.promptEdit = {
+            original: this.original, pending: true, quickDelete: true,
+            segments: [{ start, end, category, removed: true }],
+            instruction: 'A phrase was already removed. Fix only the grammar, punctuation and transitions needed after that deletion. Keep all remaining details, wording, order and formatting unchanged wherever possible.'
+        };
+        this.editor.updateEditControls();
+        this.editor.request();
+    }
+
     snapshot() {
         return this.ranges.map(({ start, end, category }) => ({ start, end, category }));
     }
@@ -94,18 +127,6 @@ class PromptSegmentation {
         if (this.original === this.editor.box.value && this.ranges.includes(range)) {
             this.editor.openSelection(range.start, range.end);
         }
-    }
-
-    remove(range) {
-        let box = this.editor.box;
-        if (this.original !== box.value || !this.ranges.includes(range) || this.editor.promptEdit) {
-            return;
-        }
-        let start = range.start;
-        while (start > 0 && /[ \t]/.test(this.original[start - 1])) {
-            start--;
-        }
-        this.editor.replacePrompt('', start, range.end, range);
     }
 
     clear(message = '') {
@@ -130,10 +151,12 @@ class PromptSegmentation {
         }
         this.run.disabled = !!this.job || !!this.editor.promptEdit || num_waiting_gens > 0;
         this.edit.disabled = this.run.disabled || !this.ranges.length;
-        this.clearButton.disabled = !this.job && !this.ranges.length;
-        for (let range of this.ranges) {
-            range.trash.disabled = !!this.editor.promptEdit;
+        for (let { trash } of this.ranges) {
+            if (trash.disabled !== this.edit.disabled) {
+                trash.disabled = this.edit.disabled;
+            }
         }
+        this.clearButton.disabled = !this.job && !this.ranges.length;
     }
 
     start() {
@@ -199,25 +222,17 @@ class PromptSegmentation {
             mark.style.backgroundColor = `${color}55`;
             mark.textContent = text;
             this.layer.append(this.original.slice(cursor, start), mark);
-            let trash = document.createElement('button');
-            let range = { start, end, category, mark, trash };
-            this.ranges.push(range);
             let button = document.createElement('button');
             button.type = 'button';
             button.className = 'basic-button pp-category';
             button.style.setProperty('--pp-color', color);
             button.textContent = `${translate(category)}: ${text}`;
             button.title = button.textContent;
+            let trash = PromptSegmentation.deleteButton('Quick delete: remove this phrase and apply an AI cleanup of this section without review', button.title);
+            let range = { start, end, category, mark, trash };
+            this.ranges.push(range);
             button.onclick = () => this.open(range);
-            trash.type = 'button';
-            trash.className = 'basic-button pp-segment-delete';
-            trash.title = translate('Delete this section and its leading spaces from the prompt');
-            trash.setAttribute('aria-label', `${trash.title}: ${text}`);
-            trash.innerHTML = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
-            </svg>`;
-            trash.onclick = () => this.remove(range);
+            trash.onclick = () => this.quickDelete(range);
             let row = createDiv(null, 'pp-segment-row');
             row.append(button, trash);
             this.list.append(row);
@@ -235,18 +250,13 @@ class PromptSegmentation {
         this.render();
     }
 
-    replace({ start, end }, text) {
+    replace({ start, end }) {
         if (!this.ranges.some(range => range.start == start && range.end == end)) {
-            return;
-        }
-        let remaining = text ? this.ranges : this.ranges.filter(range => range.start !== start);
-        if (!remaining.length) {
-            this.clear('Section deleted from the prompt.');
             return;
         }
         let delta = this.editor.box.value.length - this.original.length;
         this.original = this.editor.box.value;
-        this.show(remaining.map(range => ({
+        this.show(this.ranges.map(range => ({
             category: range.category,
             start: range.start >= end ? range.start + delta : range.start,
             end: range.end >= end ? range.end + delta : range.end
