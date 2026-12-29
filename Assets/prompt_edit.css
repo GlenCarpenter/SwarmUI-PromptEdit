@@ -152,12 +152,10 @@
 .pp-segment-row {
     position: relative;
 }
-.pp-segment-row:has([aria-pressed="true"]) {
-    box-shadow: inset 0 0 0 2px currentColor;
-}
-.pp-segment-phrase[aria-pressed="true"]::before {
-    content: "\2713\00a0";
-    font-weight: bold;
+.pp-segment-chip.pp-segment-row:has([aria-pressed="true"]) {
+    color: white;
+    background-image: linear-gradient(rgb(0 0 0 / 68%) 0 100%);
+    box-shadow: inset 0 0 0 1px #141414, inset 0 0 0 3px white;
 }
 .pp-segment-phrase::after {
     content: "";
@@ -170,7 +168,7 @@
 .pp-segment-edit:hover:not(:disabled) {
     background: rgba(0, 0, 0, 0.15);
 }
-.pp-segment-delete, .pp-segment-edit {
+.pp-segment-edit {
     display: grid;
     place-items: center;
     flex: none;
@@ -181,7 +179,7 @@
     background: transparent;
     cursor: pointer;
 }
-.pp-segment-delete:disabled, .pp-segment-edit:disabled {
+.pp-segment-edit:disabled {
     opacity: 0.5;
 }
 .pp-busy::before {
@@ -202,10 +200,6 @@
 }
 @keyframes pp-spin {
     to { transform: rotate(360deg); }
-}
-.pp-segment-delete:hover:not(:disabled) {
-    background-color: #a52a32;
-    color: white;
 }
 .pp-segment-phrase {
     min-width: 0;
@@ -281,13 +275,23 @@ button.prompt-predict-preview:disabled {
 .pp-section summary {
     cursor: pointer;
 }
-.pp-sampling {
+.pp-sampling, .pp-suggestion-settings {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
+}
+.pp-sampling {
     margin-top: 0.5rem;
 }
-.pp-section h6 {
+.pp-suggestions-toggle {
+    border-top: 1px solid var(--light-border, gray);
+    padding-top: 0.5rem;
+    cursor: pointer;
+}
+.pp-suggestions-toggle:has(input:not(:checked)) + .pp-suggestion-settings {
+    display: none;
+}
+.pp-section h6, .pp-section .pp-suggestions-toggle {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -368,7 +372,24 @@ button.prompt-predict-preview:disabled {
 .pp-segment-chip.pp-segment-row {
     align-items: flex-start;
 }
-.pp-segment-chip span, .pp-segment-phrase {
+#pp_review_segments li {
+    max-width: 100%;
+}
+button.pp-segment-chip {
+    border: 0;
+    padding: 0.3rem 0.75rem;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+button.pp-segment-chip[aria-pressed="false"] {
+    opacity: 0.6;
+    text-decoration: line-through;
+}
+button.pp-segment-chip:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 2px currentColor;
+}
+button.pp-segment-chip, .pp-segment-phrase {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
@@ -400,6 +421,10 @@ button.prompt-predict-preview:disabled {
 }
 .pp-diff del {
     background: rgb(237 75 80 / 28%);
+}
+.pp-diff .pp-omitted {
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
 }
 .pp-diff ins {
     background: rgb(42 190 96 / 30%);

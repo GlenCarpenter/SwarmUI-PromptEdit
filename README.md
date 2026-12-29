@@ -7,7 +7,7 @@ Create or edit the Generate tab's positive prompt with natural-language instruct
 1. Install this folder under `SwarmUI/src/Extensions/SwarmUI-PromptEdit` and restart SwarmUI with recompilation. Reload the browser. If upgrading from Prompt Predict, update the existing installation in place rather than installing a second copy. Saved system prompts and suggestion presets are retained. SwarmUI derives parameter IDs from names, so reselect the **[PED]** fields in older SwarmUI presets that used **[PP]** and save them again.
 2. Use a recent ComfyUI with `CLIPLoader`, `PrimitiveStringMultiline`, `TextGenerateV2` (or `TextGenerate` with system prompt support), and Swarm's `SwarmAddSaveMetadataWS` output node. For externally managed ComfyUI, install Swarm's common nodes there too. GGUF files additionally require `CLIPLoaderGGUF` from ComfyUI-GGUF.
 3. Open **Generate → Bottom Bar → Prompt Edit**. Editing requires image generation and model parameter permissions, but does not require enabling **Suggestions**.
-4. Under **Parameters**, **Model** defaults to **Same as the diffusion model**. This uses the selected base model's text encoder, including enabled text encoder overrides. The encoder must support text generation. Ordinary CLIP-only encoders cannot generate text.
+4. Under **Options → Parameters**, **Model** defaults to **Same as the diffusion model**. This uses the selected base model's text encoder, including enabled text encoder overrides. The encoder must support text generation. Ordinary CLIP-only encoders cannot generate text.
 5. Alternatively, choose a separate encoder in **Model** to edit without a diffusion checkpoint. The dropdown filters permitted filenames for `gemma`, `qwen`, or `ministral`; a matching name does not guarantee generation support.
 
 ## Edit prompt
@@ -30,7 +30,7 @@ SwarmUI remembers **Automatically apply edits**, both **Process Sub-Prompts** ch
 
 ## Suggestions
 
-Use the switch in **Suggestions** to enable inline completions. It remembers the previous prediction toggle. Turning it off stops suggestions without disabling full-prompt or selection edits.
+Use the **Suggestions** switch in **Options** to enable inline completions and reveal their settings. Turning it off hides those settings without resetting them or disabling full-prompt or selection edits.
 
 - **Insert:** Type or move the cursor, then pause. Suggestions prioritize the unfinished phrase on the current line and use other lines as background. For example, place the cursor before `on` in `a lighthouse on a rocky coast, watercolor` to suggest a detail that fits the scene. Overlap with the existing words after the cursor is trimmed. A suggestion containing only repeated text is dismissed.
 - **Review:** Press **Tab** or click the suggestion to accept, or **Escape** to dismiss. End-of-prompt suggestions appear inline when they fit. Other edits and touchscreen suggestions appear above the prompt. Moving the cursor or changing the selection discards the preview. Swarm's built-in autocomplete takes priority.
@@ -43,8 +43,8 @@ Click **Segment Prompt** in the **Prompt Segmentation** card to highlight editab
 - **Edit a phrase:** Click a prompt highlight or the pencil on a chip to open **Edit Selection**. Review and accept the change as usual. The other highlights shift to match the new text. **Alt+click** places the cursor without opening the dialog.
 - **Delete Selected:** Click one or more chips to select them for Quick Delete. Click again to deselect. Hover over a phrase to see its category. **Delete Selected** cleans up each affected Swarm section and applies the result immediately without review. One **Undo** restores the prompt and highlights.
 - **Re-segment after Quick Delete:** Enable this option to refresh highlights and the phrase list after each successful Quick Delete. It uses one extra model pass with the current segmentation settings and is off by default.
-- **Edit Segments:** After segmenting, click **Edit Segments**. The colored chips below the comparison show the phrases to include. Use the legend or hover over a chip to identify its category. Enter an instruction such as `Organize the prompt into Markdown headings by category`, remove chips, or both.
-- **Exclude phrases:** Click a chip's trash icon to omit its text and label from the model's input. Leave instructions blank after removing chips to have the model smooth out the remaining wording. Each highlighted Swarm section is processed independently using **Edit System Prompt** (Default instead of Image-to-Text). Unlabeled text stays in context, tags are protected, and sections without meaningful text skip generation.
+- **Edit Segments:** After segmenting, click **Edit Segments**. All chips start active. The **Original** pane highlights phrases in their category colors and strikes through excluded phrases as you toggle chips. Enter an instruction such as `Organize the prompt into Markdown headings by category`, toggle chips, or both.
+- **Exclude phrases:** Click a chip to make it inactive. It stays visible with a strikethrough, but its text and label are omitted from the model's input. Click again to restore it. Leave instructions blank after excluding phrases to have the model smooth out the remaining wording. Each highlighted Swarm section is processed independently using **Edit System Prompt** (Default instead of Image-to-Text). Unlabeled text stays in context, tags are protected, and sections without meaningful text skip generation.
 - **Review the rewrite:** **Rewrite Segments** previews the result. **Regenerate** keeps the same exclusions. **Cancel** discards the draft, including chip removals. **Accept** applies the combined result as one undo step and clears highlights, even if automatic application is enabled for ordinary edits. **Undo** restores both the original text and highlights.
 - **Categories:** Character, Clothing, Action, Background, Lighting, Style, Composition, Objects and Other. The legend shows their colors. Choose a **Segmentation System Prompt** or click **Edit** to customize how the model groups phrases. Keep the category names as shown. Select **Default** to restore the original instructions.
 - **Process Sub-Prompts:** Off by default. Enable it here to include text after Swarm section markers in the same analysis. This is independent of the edit option. Swarm tags and their contents are never sent to the segmentation model.
@@ -58,14 +58,15 @@ The cards appear in this order:
 
 - **Edit prompt** contains manual edit instructions, reference images and review options.
 - **Prompt Segmentation** contains the analysis controls, category legend and clickable phrase list.
-- **Suggestions** contains the switch, suggestion preset, system prompt, additional instructions, **Use Images**, **Max Tokens** and **Typing Delay**. These do not affect manual edits, which have a separate budget of 8192 tokens per pass.
-- **Parameters** controls the model, thinking and sampling for edits, suggestions and segmentation. Expand **Advanced Settings** for Temperature, Top K, Top P, Min P and Repetition Penalty. These values still apply when collapsed.
+- **Options** combines two groups:
+  - **Parameters** controls the model, thinking and sampling for edits, suggestions and segmentation. Expand **Advanced Settings** for Temperature, Top K, Top P, Min P and Repetition Penalty. These values still apply when collapsed.
+  - **Suggestions** shows the suggestion preset, system prompt, additional instructions, **Use Images**, **Max Tokens** and **Typing Delay** only when enabled. These do not affect manual edits, which have a separate budget of 8192 tokens per pass.
 
 In SwarmUI's **Presets → Create New Preset**, expand **Prompt Edit** and enable the settings to include. All switches and instruction fields are registered, including separate **Edit Selection Instructions** and **Edit Segments Instructions**. Each dialog remembers its own last instructions, even after Cancel. Remove SwarmUI's `{value}` placeholder if the preset should replace rather than append to existing instructions.
 
 ### Suggestion presets
 
-Existing presets are now under **Suggestions → Suggestion Preset**. Named presets override Temperature and Top P **only for inline suggestions**. Edits and segmentation always use the global sampling settings. **Custom** uses global sampling and the current Max Tokens.
+Existing presets are under **Options → Suggestions → Suggestion Preset**. Named presets override Temperature and Top P **only for inline suggestions**. Edits and segmentation always use the global sampling settings. **Custom** uses global sampling and the current Max Tokens.
 
 | Preset | Max Tokens (Suggestions Only) | Temperature | Top P |
 | --- | ---: | ---: | ---: |

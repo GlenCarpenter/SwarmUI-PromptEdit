@@ -84,7 +84,7 @@ class PromptEditReview {
                 <section id="pp_review_segments" hidden>
                     <h6 id="pp_review_segments_title">Segments to include</h6>
                     <ul tabindex="0" aria-labelledby="pp_review_segments_title"></ul>
-                    <small hidden>No chips remaining. Unlabeled text and Swarm tags are kept.</small>
+                    <small hidden>All phrases are inactive. Unlabeled text and Swarm tags are kept.</small>
                 </section>
                 <div role="status" aria-live="polite"></div>
                 <div class="pp-prompt-toolbar">
@@ -141,24 +141,54 @@ class PromptEditReview {
     }
 
     addChip(edit, segment) {
-        let chip = document.createElement('li');
+        let item = document.createElement('li');
+        let chip = document.createElement('button');
+        chip.type = 'button';
         chip.className = 'pp-segment-chip';
         chip.style.backgroundColor = this.categories.get(segment.category);
         chip.title = translate(segment.category);
-        let text = edit.original.slice(segment.start, segment.end);
-        let phrase = document.createElement('span');
-        phrase.textContent = text;
-        let trash = PromptSegmentation.deleteButton('Exclude this phrase from the rewrite', `${chip.title}: ${text}`);
-        trash.onclick = () => {
-            segment.removed = true;
+        chip.textContent = edit.original.slice(segment.start, segment.end);
+        chip.setAttribute('aria-label', `${chip.title}: ${chip.textContent}`);
+        chip.ariaPressed = String(!segment.removed);
+        chip.onclick = () => {
+            segment.removed = !segment.removed;
+            chip.ariaPressed = String(!segment.removed);
             edit.completion = null;
-            let neighbor = chip.nextElementSibling || chip.previousElementSibling;
-            chip.remove();
-            this.render(edit, 'Phrase excluded. Choose Rewrite Segments to preview the result.');
-            neighbor?.querySelector('button').focus({ preventScroll: true });
+            this.render(edit);
         };
-        chip.append(phrase, trash);
-        this.segmentList.append(chip);
+        item.append(chip);
+        this.segmentList.append(item);
+    }
+
+    highlightOriginal(segments) {
+        // A segment can cross several unchanged and deleted runs in the word diff.
+        let offset = 0, index = 0;
+        for (let run of [...this.original.childNodes]) {
+            let node = run.nodeType === Node.TEXT_NODE ? run : run.firstChild;
+            let end = offset + node.length;
+            while (index < segments.length && segments[index].start < end) {
+                let segment = segments[index];
+                if (segment.start > offset) {
+                    node = node.splitText(segment.start - offset);
+                    offset = segment.start;
+                }
+                let stop = Math.min(end, segment.end);
+                let rest = stop < end ? node.splitText(stop - offset) : null;
+                let mark = PromptSegmentation.highlight(node.data, this.categories.get(segment.category));
+                mark.title = translate(segment.category);
+                mark.classList.toggle('pp-omitted', !!segment.removed);
+                node.replaceWith(mark);
+                node = rest;
+                offset = stop;
+                if (stop === segment.end) {
+                    index++;
+                }
+                if (!rest) {
+                    break;
+                }
+            }
+            offset = end;
+        }
     }
 
     render(edit, message = '') {
@@ -174,7 +204,7 @@ class PromptEditReview {
         this.dialog.querySelector('h5').textContent = edit.segments ? 'Edit Segments' : selection ? 'Edit Selection' : 'Review prompt';
         this.instruction.parentElement.hidden = !interactive;
         this.instruction.parentElement.querySelector('span').textContent = edit.segments
-            ? 'Describe a change or remove chips below. Leave instructions blank after removing chips to smooth out the remaining text.'
+            ? 'Describe a change or click chips to exclude or restore phrases. Leave instructions blank to smooth the remaining text after exclusions.'
             : 'How should this selection change?';
         this.instruction.placeholder = edit.segments
             ? 'Remove the background, or organize the prompt into Markdown headings by category.'
@@ -195,6 +225,9 @@ class PromptEditReview {
             this.original.textContent = original;
             this.result.textContent = '';
         }
+        if (edit.segments) {
+            this.highlightOriginal(edit.segments);
+        }
         if (!this.dialog.open) {
             this.segmentList.parentElement.hidden = !edit.segments;
             for (let segment of edit.segments || []) {
@@ -206,12 +239,11 @@ class PromptEditReview {
         for (let button of this.segmentList.querySelectorAll('button')) {
             button.disabled = busy;
         }
-        this.segmentList.hidden = !!edit.segments && !this.segmentList.childElementCount;
-        this.segmentList.nextElementSibling.hidden = !this.segmentList.hidden;
+        this.segmentList.nextElementSibling.hidden = !edit.segments?.every(s => s.removed);
         if (ready) {
             this.accept.focus();
         }
-        else if (interactive && !busy) {
+        else if (interactive && !busy && !this.segmentList.contains(document.activeElement)) {
             this.instruction.focus();
         }
     }

@@ -83,19 +83,6 @@ class PromptSegmentation {
         });
     }
 
-    static deleteButton(title, phrase) {
-        let trash = document.createElement('button');
-        trash.type = 'button';
-        trash.className = 'pp-segment-delete';
-        trash.title = translate(title);
-        trash.setAttribute('aria-label', `${trash.title}: ${phrase}`);
-        trash.innerHTML = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
-        </svg>`;
-        return trash;
-    }
-
     quickDelete() {
         this.update();
         if (this.edit.disabled) {
@@ -211,6 +198,13 @@ class PromptSegmentation {
             data => finish(data), 0, error => finish(null, error));
     }
 
+    static highlight(text, color) {
+        let mark = document.createElement('span');
+        mark.style.backgroundColor = `${color}55`;
+        mark.textContent = text;
+        return mark;
+    }
+
     show(segments) {
         let cursor = 0;
         let scrollTop = this.list.scrollTop;
@@ -227,10 +221,8 @@ class PromptSegmentation {
             if (!text.trim() || /[<>]/.test(text)) {
                 continue;
             }
-            let mark = document.createElement('span');
             let color = this.categories.get(category);
-            mark.style.backgroundColor = `${color}55`;
-            mark.textContent = text;
+            let mark = PromptSegmentation.highlight(text, color);
             this.layer.append(this.original.slice(cursor, start), mark);
             let button = document.createElement('button');
             button.type = 'button';

@@ -155,10 +155,13 @@ async function run() {
     const parameters = tab.querySelector('#input_pedmodel').closest('.pp-section');
     check(document.getElementById('input_pedtopk').value === '33' && !getCookie('lastparam_input_pptopk'),
         'migrate remembered PP settings to the PED controls');
-    const [editCard, segmentationCard, suggestionSettings, parameterCard] = tab.querySelectorAll('.pp-section');
-    check(editCard.contains(tab.querySelector('#pp_edit_panel')) && suggestionSettings.contains(group)
-        && segmentationCard.id === 'pp_segmentation' && parameterCard === parameters,
-        'show Edit prompt, Prompt Segmentation, Suggestions and Parameters in order');
+    const [editCard, segmentationCard, optionsCard] = tab.querySelectorAll('.pp-section');
+    const suggestionSettings = optionsCard.querySelector('#pp_suggestion_settings');
+    check(editCard.contains(tab.querySelector('#pp_edit_panel')) && optionsCard.contains(group)
+        && segmentationCard.id === 'pp_segmentation' && optionsCard === parameters
+        && optionsCard.querySelector('h6').textContent === 'Options'
+        && optionsCard.querySelector('details').compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+        'show Edit prompt, Prompt Segmentation and Options with parameters before the suggestions switch');
     const advanced = parameters.querySelector('details');
     check(!advanced.open && advanced.querySelectorAll('[id^=input_ped]').length === 5
         && advanced.contains(tab.querySelector('#input_pedtemperature')) && !advanced.contains(tab.querySelector('#input_pedsuggestionspreset')),
@@ -179,9 +182,9 @@ async function run() {
         'suggestion presets stay in Suggestions and Parameters starts with Model');
     check([...tab.querySelectorAll('.pp-section')].every(card => !card.textContent.includes('[PED]'))
         && tab.textContent.includes('Suggestions System Prompt')
-        && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in the four cards');
+        && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in the three cards');
     check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
-        && tab.querySelectorAll('.pp-section').length === 4 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 16,
+        && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 16,
         'move toggle and all controls out of the sidebar without duplicates');
     check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptedit.visible,
         'closed sidebar state and sidebar filtering do not hide the tab controls');
@@ -360,7 +363,10 @@ async function run() {
         triggerChangeFor(field);
         reviewSubmit.click();
     }
+    const savedPreset = preset.value;
     group.click();
+    check(!suggestionSettings.offsetHeight && group.offsetHeight && parameters.querySelector('select').offsetHeight
+        && suggestionSettings.querySelectorAll('[id^=input_ped]').length === 6, 'hide only the six suggestion settings when off');
     document.getElementById('pp_edit_auto_apply').checked = true;
     box.setSelectionRange(13, 22);
     await wait();
@@ -399,7 +405,9 @@ async function run() {
     requests.shift().reply({ completion: 'blue dog' });
     apply.click();
     check(box.value === 'A blue dog, soft light.', 'keep the comma and remaining prompt exactly once');
-    group.click();
+    document.getElementById('input_pedenablesuggestions').click();
+    check(group.checked && suggestionSettings.offsetHeight && preset.value === savedPreset,
+        'enabling through Swarm restores visible suggestion controls and preserves the preset');
     document.getElementById('pp_edit_auto_apply').checked = false;
 
     edit('a coast', 0);
@@ -883,7 +891,12 @@ async function run() {
     const chips = segmentCard.querySelectorAll('.pp-segment-phrase');
     check(chips.length === 3 && deleteSelected.disabled && !segmentCard.querySelector('.pp-segment-row input, .pp-segment-delete'),
         'selectable chips replace row checkboxes and trash icons');
+    const firstChip = chips[0].parentElement;
+    const chipWidth = firstChip.offsetWidth;
+    const chipColor = getComputedStyle(chips[0]).color;
     chips[0].click();
+    check(firstChip.offsetWidth === chipWidth && getComputedStyle(chips[0]).color !== chipColor,
+        'highlight a selected chip without changing its width');
     check(chips[0].ariaPressed === 'true' && !deleteSelected.disabled && !review.open, 'clicking a chip selects it without editing');
     chips[0].click();
     check(chips[0].ariaPressed === 'false' && deleteSelected.disabled, 'click again to deselect');
@@ -931,14 +944,25 @@ async function run() {
     check(layer.children.length === 3 && !requests.length, 'undo restores original highlights without another request');
     const referenceList = review.querySelector('#pp_review_segments ul');
     editSegments.click();
-    const deleteAction = referenceList.children[1].querySelector('button');
+    const actionChip = referenceList.children[1].querySelector('button');
+    check(oldText.textContent === box.value && oldText.querySelectorAll('span').length === 3
+        && oldText.children[1].style.backgroundColor === layer.children[1].style.backgroundColor,
+        'original preserves prompt tags and matches the prompt highlight colors');
     check(reviewSubmit.textContent === 'Rewrite Segments', 'label the segment rewrite action');
-    check(deleteAction.title.includes('Exclude') && review.querySelectorAll('.pp-segment-key .pp-category').length === 9
-        && referenceList.children[1].querySelector('span').textContent === 'runs' && referenceList.children[1].style.backgroundColor
-        !== referenceList.children[0].style.backgroundColor, 'colored phrase-only chips have a legend and removal tooltip');
-    deleteAction.click();
-    check(referenceList.children.length === 2 && !reviewSubmit.disabled && box.value.includes('runs') && layer.children.length === 3,
-        'removing a chip stages a change without altering the prompt and allows submitting without instructions');
+    check(actionChip.ariaPressed === 'true' && review.querySelectorAll('.pp-segment-key .pp-category').length === 9
+        && actionChip.textContent === 'runs' && actionChip.style.backgroundColor !== referenceList.querySelector('button').style.backgroundColor,
+        'colored chips start active with a legend');
+    actionChip.focus();
+    actionChip.click();
+    check(oldText.querySelector('.pp-omitted')?.textContent === 'runs'
+        && getComputedStyle(oldText.querySelector('.pp-omitted')).textDecorationLine === 'line-through',
+        'strike through the inactive phrase in the original immediately');
+    check(actionChip.ariaPressed === 'false' && document.activeElement === actionChip && !reviewSubmit.disabled
+        && box.value.includes('runs') && layer.children.length === 3, 'inactive chips stay focused and allow rewriting without instructions');
+    actionChip.click();
+    check(actionChip.ariaPressed === 'true' && reviewSubmit.disabled && !oldText.querySelector('.pp-omitted'),
+        'restoring the last inactive phrase cancels cleanup and clears the strike');
+    actionChip.click();
     reviewSubmit.click();
     const cleanup = requests.shift();
     check(review.querySelector('[role=status].pp-busy')?.textContent.includes('Rewriting'), 'show rewrite progress in the modal');
@@ -965,8 +989,9 @@ async function run() {
     editSegments.click();
     check(review.open && review.querySelector('h5').textContent === 'Edit Segments' && reviewSubmit.disabled
         && oldText.textContent === beforeBatch && selectionDrop.parentElement.hidden, 'edit segments has its own instructions and full original');
-    check(referenceList.children.length === 3 && referenceList.firstElementChild.querySelector('span').textContent === 'A kitten'
-        && referenceList.lastElementChild.querySelector('span').textContent === 'sunlight', 'show the current chips on reopening');
+    check(referenceList.children.length === 3 && referenceList.firstElementChild.textContent === 'A kitten'
+        && referenceList.lastElementChild.textContent === 'sunlight' && referenceList.querySelectorAll('[aria-pressed="true"]').length === 3,
+        'show all current chips as active on reopening');
     referenceList.children[1].querySelector('button').click();
     submitSelection('Organize into Markdown.');
     const batch = requests.shift();
@@ -980,6 +1005,9 @@ async function run() {
             { start: beforeBatch.indexOf('sunlight'), end: beforeBatch.length, category: 'Lighting' }
         ]), 'send only current labeled ranges after other edits and deletions');
     batch.reply({ completion: markdown });
+    check(oldText.textContent === beforeBatch && oldText.querySelector('del .pp-omitted')?.textContent === 'runs'
+        && oldText.querySelector('span').textContent === 'A kitten' && edited.querySelector('ins'),
+        'retain segment colors and exclusions alongside the rewrite diff');
     check(review.open && edited.textContent === markdown && box.value === beforeBatch && !layer.hidden,
         'always review a Markdown rewrite without prematurely clearing highlights');
     reviewSubmit.click();
@@ -1034,6 +1062,7 @@ async function run() {
     requests.shift().reply({ segments: [{ start: 0, end: 11, category: 'Other' }] });
     editSegments.click();
     referenceList.querySelector('button').click();
+    check(referenceList.offsetHeight > 0 && !referenceList.nextElementSibling.hidden, 'all inactive chips remain available to restore');
     reviewSubmit.click();
     requests.shift().reply({ completion: '', cleared: true });
     check(!apply.hidden && oldText.textContent === 'Only phrase' && box.value === 'Only phrase', 'preview intentional removal of all text');

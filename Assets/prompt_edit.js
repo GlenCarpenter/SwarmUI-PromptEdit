@@ -379,43 +379,53 @@ class PromptEditor {
                 pedsuggestionstypingdelayms: 'Typing Delay (ms)',
                 pedsuggestionsuseimages: 'Use Images'
             };
-            let sections = [
-                ['Edit prompt', 'Describe a change to the positive prompt, or leave the prompt empty to create one from instructions.',
-                    ['pededitsystemprompt']],
-                ['Suggestions', 'Enable inline completions as you type. Press Tab to accept or Escape to dismiss. These settings do not affect manual edits.',
-                    ['pedsuggestionspreset', 'pedsuggestionssystemprompt', 'pedsuggestionsadditionalinstructions', 'pedsuggestionsuseimages', 'pedsuggestionsmaxtokens', 'pedsuggestionstypingdelayms']],
-                ['Parameters', 'Global settings affect edits, suggestions and segmentation. Manual edits have a separate budget of 8192 tokens per pass.',
-                    ['pedmodel', 'pedencodertype', 'pedthinking']]
-            ];
-            for (let [title, help, ids] of sections) {
+            let addCard = title => {
                 let section = document.createElement('section');
                 section.className = 'pp-section';
                 let heading = document.createElement('h6');
                 heading.textContent = translate(title);
-                if (title == 'Suggestions') {
-                    this.segmentation.promptContainer.replaceChildren();
-                    this.addParameterControls(panel, this.segmentation.promptContainer, ['pedsegmentationsystemprompt'], displayNames);
-                    this.segmentation.systemPrompt = this.segmentation.promptContainer.querySelector('select');
-                    this.segmentation.systemPrompt.addEventListener('change', () => this.segmentation.clear());
-                    panel.append(this.segmentation.card);
-                    let toggle = createSpan(null, 'form-check form-switch');
-                    toggle.append(this.suggestions);
-                    heading.append(toggle);
-                }
+                section.append(heading);
+                panel.append(section);
+                return section;
+            };
+            let addControls = (container, help, ids) => {
                 let description = document.createElement('small');
                 description.textContent = translate(help);
-                section.append(heading, description);
-                this.addParameterControls(panel, section, ids, displayNames);
-                if (title == 'Parameters') {
-                    let advanced = document.createElement('details');
-                    advanced.innerHTML = '<summary>Advanced Settings</summary>';
-                    let controls = createDiv(null, 'pp-sampling');
-                    this.addParameterControls(panel, controls, ['pedtemperature', 'pedtopk', 'pedtopp', 'pedminp', 'pedrepetitionpenalty'], displayNames);
-                    advanced.append(controls);
-                    section.append(advanced);
-                }
-                panel.append(section);
-            }
+                container.append(description);
+                this.addParameterControls(panel, container, ids, displayNames);
+            };
+            addControls(addCard('Edit prompt'), 'Describe a change to the positive prompt, or leave the prompt empty to create one from instructions.',
+                ['pededitsystemprompt']);
+
+            this.segmentation.promptContainer.replaceChildren();
+            this.addParameterControls(panel, this.segmentation.promptContainer, ['pedsegmentationsystemprompt'], displayNames);
+            this.segmentation.systemPrompt = this.segmentation.promptContainer.querySelector('select');
+            this.segmentation.systemPrompt.addEventListener('change', () => this.segmentation.clear());
+            panel.append(this.segmentation.card);
+
+            let options = addCard('Options');
+            let parameters = document.createElement('strong');
+            parameters.textContent = translate('Parameters');
+            options.append(parameters);
+            addControls(options, 'Global settings affect edits, suggestions and segmentation. Manual edits have a separate budget of 8192 tokens per pass.',
+                ['pedmodel', 'pedencodertype', 'pedthinking']);
+            let advanced = document.createElement('details');
+            advanced.innerHTML = '<summary>Advanced Settings</summary>';
+            let controls = createDiv(null, 'pp-sampling');
+            this.addParameterControls(panel, controls, ['pedtemperature', 'pedtopk', 'pedtopp', 'pedminp', 'pedrepetitionpenalty'], displayNames);
+            advanced.append(controls);
+            options.append(advanced);
+
+            let label = document.createElement('label');
+            label.className = 'pp-suggestions-toggle';
+            let toggle = createSpan(null, 'form-check form-switch');
+            toggle.append(this.suggestions);
+            label.append(translate('Suggestions'), toggle);
+            let suggestions = createDiv('pp_suggestion_settings', 'pp-suggestion-settings');
+            this.suggestions.setAttribute('aria-controls', suggestions.id);
+            addControls(suggestions, 'Press Tab to accept an inline suggestion or Escape to dismiss. These settings do not affect manual edits.',
+                ['pedsuggestionspreset', 'pedsuggestionssystemprompt', 'pedsuggestionsadditionalinstructions', 'pedsuggestionsuseimages', 'pedsuggestionsmaxtokens', 'pedsuggestionstypingdelayms']);
+            options.append(label, suggestions);
         }
         this.buildEditControls(panel.querySelector('.pp-section'));
     }
