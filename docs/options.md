@@ -4,6 +4,12 @@
 
 Open **Generate → Bottom Bar → Prompt Edit → Options**. **Parameters** applies to editing, segmentation, and suggestions. The **Suggestions** switch below it reveals [inline completion settings](suggestions.md) only when enabled.
 
+## Generate image after edit
+
+Enable **Generate image after edit** under **Parameters** to start a SwarmUI generation with your current settings, including image count, whenever an edit is applied. This is off by default. It works with new prompts, whole-prompt edits (including automatic application), Edit Selection, Edit Segments, and Quick Delete.
+
+Previewing, regenerating a text draft, cancelling, accepting inline suggestions, typing, and using Undo or Redo do not start image generation. If **Re-segment after Quick Delete** is also enabled, the highlights refresh after generation finishes unless you change the prompt or clear the segments first.
+
 ## Choose a model
 
 - **Same as the diffusion model** uses Swarm's loader, the selected checkpoint's text encoder, and enabled text encoder overrides. The encoder must support text generation. Ordinary CLIP-only encoders cannot generate text.

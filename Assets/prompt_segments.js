@@ -117,6 +117,7 @@ class PromptSegmentation {
 
     clear(message = '') {
         this.job = null;
+        this.waitingAfterDelete = false;
         this.original = null;
         this.ranges = [];
         this.layer.hidden = true;
@@ -153,7 +154,7 @@ class PromptSegmentation {
         if (this.deleteSelected.textContent !== label) {
             this.deleteSelected.textContent = label;
         }
-        this.clearButton.disabled = !this.job && !this.ranges.length;
+        this.clearButton.disabled = !this.job && !this.waitingAfterDelete && !this.ranges.length;
     }
 
     start(afterDelete = false) {
@@ -167,6 +168,12 @@ class PromptSegmentation {
         this.afterDelete = afterDelete;
         this.clear('Waiting for the current request...');
         this.original = text;
+        if (afterDelete && num_waiting_gens > 0) {
+            this.waitingAfterDelete = true;
+            this.status.textContent = 'Waiting for image generation before re-segmenting...';
+            this.update();
+            return;
+        }
         this.job = { context: text, segmenting: true, pedsegmentationsystemprompt: choice, processSubPrompts: this.include.checked };
         this.update();
         this.editor.request();

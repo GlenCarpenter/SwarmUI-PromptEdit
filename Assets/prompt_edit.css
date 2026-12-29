@@ -441,8 +441,24 @@ button.pp-segment-chip, .pp-segment-phrase {
 .pp-diff ins {
     background: rgb(42 190 96 / 30%);
 }
-#pp_edit_apply {
+#pp_review_submit:has(+ #pp_edit_apply:not([hidden])) {
+    margin-inline-end: auto;
+}
+#pp_edit_apply, #pp_review_cancel {
+    color: white;
     font-weight: bold;
+}
+#pp_edit_apply {
+    background: #187443;
+}
+#pp_edit_apply:hover {
+    background: #115932;
+}
+#pp_review_cancel {
+    background: #b52c38;
+}
+#pp_review_cancel:hover {
+    background: #92212b;
 }
 @media (max-width: 560px) {
     .pp-diff {

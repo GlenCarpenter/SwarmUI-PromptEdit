@@ -126,6 +126,7 @@ public class PromptEditExtension : Extension
         Register<bool>(new("[PED] Create New Prompt", "Generate fresh main text from instructions each time, keeping protected tags and sub-prompts.", "false"));
         Register<bool>(new("[PED] Edit Process Sub-Prompts", "Apply edit instructions independently to each Swarm section.", "false"));
         Register<bool>(new("[PED] Automatically Apply Edits", "Apply whole-prompt edits without review.", "false"));
+        Register<bool>(new("[PED] Generate Image After Edit", "Generate with the current SwarmUI settings and image count after applying an edit, including Quick Delete. Suggestions and Undo/Redo do not trigger generation.", "false"));
         Register<string>(new("[PED] Edit Selection Instructions", "Last instructions used in the Edit Selection dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
         Register<string>(new("[PED] Edit Segments Instructions", "Last instructions used in the Edit Segments dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
         Register<bool>(new("[PED] Segmentation Process Sub-Prompts", "Include Swarm sub-prompts when highlighting phrases.", "false"));

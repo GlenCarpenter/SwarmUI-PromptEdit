@@ -22,6 +22,7 @@
 <textarea id="input_pedsuggestionsadditionalinstructions"></textarea>
 <input id="input_pedsuggestionsuseimages" type="checkbox">
 <input id="input_pedthinking" type="checkbox">
+<input id="input_pedgenerateimageafteredit" type="checkbox">
 <input id="input_pedencodertype" value="Auto">
 <input id="input_pedtopk" value="40">
 <input id="input_pedminp" value="0.05">
@@ -71,6 +72,13 @@ for (const control of document.querySelectorAll('#input_group_content_promptedit
 }
 const originalGroup = document.getElementById('auto-group-promptedit').cloneNode(true);
 let num_waiting_gens = 0;
+const generations = [];
+const mainGenHandler = {
+    doGenerate(...overrides) {
+        generations.push({ prompt: document.getElementById('alt_prompt_textbox').value, overrides });
+        imageJobs(2);
+    }
+};
 const reviseStatusBar = () => imageJobs(1);
 function imageJobs(count) {
     num_waiting_gens = count;
@@ -185,7 +193,7 @@ async function run() {
         && tab.textContent.includes('Suggestions System Prompt')
         && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in the three cards');
     check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
-        && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 16,
+        && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 17,
         'move toggle and all controls out of the sidebar without duplicates');
     check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptedit.visible,
         'closed sidebar state and sidebar filtering do not hide the tab controls');
@@ -375,6 +383,9 @@ async function run() {
     button.click();
     check(review.open && oldText.textContent === 'at sunset' && edited.hidden && apply.hidden
         && reviewSubmit.disabled && !requests.length, 'show original selection and wait for instructions');
+    const generateAfterEdit = optionsCard.querySelector('#input_pedgenerateimageafteredit');
+    check(!generateAfterEdit.checked && generateAfterEdit.offsetHeight, 'show generation option even with suggestions off');
+    generateAfterEdit.click();
     submitSelection('Make it later.');
     const rewrite = requests.shift();
     check(rewrite.input.editInstruction === 'Make it later.', 'selection instructions sent separately');
@@ -398,8 +409,13 @@ async function run() {
         && requests[0].input.editInstruction === 'Make it later.', 'regenerate from the original selection');
     check(requests[0].input.context === '' && !requests[0].input.after, 'regeneration also excludes surrounding text');
     requests.shift().reply({ completion: 'at dusk' });
+    check(!generations.length, 'unchanged results, previews and text regeneration never generate images');
     apply.click();
     check(box.value === 'a lighthouse at dusk on a coast', 'replace only selection');
+    check(generations.length === 1 && generations[0].prompt === box.value && !generations[0].overrides.length,
+        'generate once with the entire applied prompt and no Swarm setting overrides');
+    generateAfterEdit.click();
+    imageJobs(0);
     edit('Red dog\n\nThe dog balances on a skateboard.', 0, 8);
     button.click();
     submitSelection('Change dog to cat.');
@@ -636,7 +652,13 @@ async function run() {
     check(!enter(editInstruction, { altKey: true }) && shortcuts === 1 && requests.length === 1, 'busy shortcut cannot bubble or resubmit');
     document.removeEventListener('keydown', globalShortcut, true);
     const automaticResult = replacement + '\nBackground: a colorful bedroom.';
+    check(generations.length === 1, 'no additional images when generation is off');
+    generateAfterEdit.click();
     requests.shift().reply({ completion: automaticResult });
+    check(generations.length === 2 && generations[1].prompt === automaticResult, 'automatic application starts generation');
+    generateAfterEdit.click();
+    imageJobs(0);
+    await wait();
     check(box.value === automaticResult && edited.hidden && apply.hidden && !submit.disabled,
         'automatic application replaces the whole prompt without a preview');
     const staleEdit = startPromptEdit();
@@ -971,9 +993,14 @@ async function run() {
     undo.click();
     check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3, 'undo restores quick deletion and highlights');
     segmentCard.querySelector('#pp_resegment_after_delete').click();
+    generateAfterEdit.click();
     segmentCard.querySelectorAll('.pp-segment-phrase')[1].click();
     deleteSelected.click();
     requests.shift().reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
+    check(generations.length === 3 && generations[2].prompt === box.value && !requests.length,
+        'Quick Delete starts generation before re-segmenting');
+    imageJobs(0);
+    await wait();
     const refresh = requests.shift();
     check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Re-segmenting'), 'distinguish automatic re-segmentation');
     check(refresh.input.context === box.value && !box.value.includes('runs') && refresh.input.processSubPrompts
@@ -982,7 +1009,8 @@ async function run() {
     check(!segmentStatus.classList.contains('pp-busy') && layer.children.length === 1 && layer.children[0].textContent === 'A kitten'
         && segmentCard.querySelectorAll('.pp-segment-edit').length === 1, 'refresh highlights and chip controls');
     undo.click();
-    check(layer.children.length === 3 && !requests.length, 'undo restores original highlights without another request');
+    check(layer.children.length === 3 && !requests.length && generations.length === 3, 'undo restores original highlights without another request');
+    generateAfterEdit.click();
     const referenceList = review.querySelector('#pp_review_segments ul');
     editSegments.click();
     const actionChip = referenceList.children[1].querySelector('button');

@@ -276,6 +276,7 @@ class PromptEditor {
         let params = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptedit');
         this.migrateParameterMemory(params);
         this.editSystemPrompt = getRequiredElementById('input_pededitsystemprompt');
+        this.generateAfterEdit = getRequiredElementById('input_pedgenerateimageafteredit');
         this.layoutTab(panel);
         this.bindCardParameters(params);
         document.getElementById('input_pedsuggestionsadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
@@ -348,7 +349,7 @@ class PromptEditor {
             ['pededitsegmentsinstructions', null]
         ]);
         // Do not include unrelated drafts or dialog instructions in prediction requests.
-        this.settings = params.filter(param => !cards.has(param.id) && param.id != 'pedsegmentationsystemprompt');
+        this.settings = params.filter(param => !cards.has(param.id) && param.id != 'pedsegmentationsystemprompt' && param.id != 'pedgenerateimageafteredit');
         for (let [id, field] of cards) {
             let native = getRequiredElementById(`input_${id}`);
             native.closest('.auto-input').hidden = true;
@@ -373,6 +374,7 @@ class PromptEditor {
         if (!panel.querySelector('.pp-section')) {
             let displayNames = {
                 pedsuggestionspreset: 'Suggestion Preset',
+                pedgenerateimageafteredit: 'Generate image after edit',
                 pedsegmentationsystemprompt: 'Segmentation System Prompt',
                 pedsuggestionssystemprompt: 'Suggestions System Prompt',
                 pedsuggestionsadditionalinstructions: 'Additional Instructions',
@@ -409,7 +411,7 @@ class PromptEditor {
             parameters.textContent = translate('Parameters');
             options.append(parameters);
             addControls(options, 'Global settings affect edits, suggestions and segmentation. Manual edits have a separate budget of 8192 tokens per pass.',
-                ['pedmodel', 'pedencodertype', 'pedthinking']);
+                ['pedmodel', 'pedencodertype', 'pedthinking', 'pedgenerateimageafteredit']);
             let advanced = document.createElement('details');
             advanced.innerHTML = '<summary>Advanced Settings</summary>';
             let controls = createDiv(null, 'pp-sampling');
@@ -647,6 +649,9 @@ class PromptEditor {
         let { completion, selection, quickDelete } = this.promptEdit;
         this.discardPromptEdit('Edited prompt applied.');
         this.replacePrompt(completion, selection?.start ?? 0, selection?.end ?? this.box.value.length, selection);
+        if (this.generateAfterEdit.checked) {
+            mainGenHandler.doGenerate();
+        }
         if (quickDelete) {
             if (this.segmentation.resegmentAfterDelete.checked && this.box.value.trim()) {
                 this.segmentation.start(true);
@@ -908,6 +913,9 @@ class PromptEditor {
             this.discardPromptEdit('Prompt editing paused during image generation. Submit again when it finishes.');
         }
         this.updateEditControls();
+        if (this.segmentation.waitingAfterDelete && num_waiting_gens === 0) {
+            this.segmentation.start(true);
+        }
         if ((!this.enabled && this.box.selectionStart == this.box.selectionEnd) || document.activeElement != this.box) {
             return;
         }
