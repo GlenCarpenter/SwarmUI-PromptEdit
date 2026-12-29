@@ -12,6 +12,7 @@ Create or edit the Generate tab's positive prompt with natural-language instruct
 
 ## Edit prompt
 
+- **Undo / Redo:** The Edit prompt card keeps up to 100 changes to the positive prompt in memory until you reload or close the page. With the positive prompt focused, press **Ctrl/Cmd+Z** to undo and **Ctrl/Cmd+Shift+Z** or **Ctrl+Y** to redo. Other fields keep their usual shortcuts. Continuous typing is grouped; pastes, cuts, accepted suggestions, applied edits and segment deletions are separate steps. A new change after undo replaces the redo branch. History restores text and segment highlights without calling the model. It does not store reference images or settings.
 - **Describe an image:** Choose **Image-to-Text** under **Edit System Prompt**, add a reference image and click **Submit**. No instructions are required. Optionally specify a focus, such as `Describe the dog's markings in detail.`, or request a change, such as `Replace the dog's black cap with a red one.` This mode describes the image with your requested changes instead of editing the existing positive prompt. **Accept** replaces that prompt, so turn off **Automatically apply edits** if you want to review the description first.
 - **Create from scratch:** Leave the positive prompt empty, type `Create a prompt about a dog riding a skateboard` in **Edit instructions**, then click **Submit** or press **Alt+Enter**. The result is prompt text, not an image.
 - **Use a reference:** With a vision-capable model, drop one JPEG, PNG or WebP file into **Edit prompt** or click the dropzone to browse. For example, `Create a prompt showing this dog riding a skateboard. Describe the dog in detail.` Manual edits use only the reference shown in their dropzone. It is not attached to image generations or automatic suggestions.
@@ -33,13 +34,26 @@ Use the switch in **Suggestions** to enable inline completions. It remembers the
 - **Review:** Press **Tab** or click the suggestion to accept, or **Escape** to dismiss. End-of-prompt suggestions appear inline when they fit. Other edits and touchscreen suggestions appear above the prompt. Moving the cursor or changing the selection discards the preview. Swarm's built-in autocomplete takes priority.
 - **During image generation:** Suggestions pause while your session has queued or running images and resume after the last image job finishes. A gray notice appears only while the prompt box has focus.
 
+## Prompt Segmentation
+
+Click **Segment Prompt** in the **Prompt Segmentation** card to highlight editable phrases in the positive prompt. This runs the configured text model once, without using images or generating a new prompt. Suggestions can stay off. No separate model is required.
+
+- **Edit a phrase:** Click a highlight or choose a phrase from the card's list to open **Edit Selection**. For example, click `walking along the shore` and ask for `running along the shore`. Review and accept the change as usual. The other highlights shift to match the new text. **Alt+click** places the cursor without opening the dialog.
+- **Categories:** Character, Clothing, Action, Background, Lighting, Style, Composition, Objects and Other. The legend shows their colors. Expand **Segmentation System Prompt** to adjust how the model groups phrases. Keep the category names as shown. Changes last until you reset the prompt or reload the page.
+- **Process Sub-Prompts:** Off by default. Enable it here to include text after Swarm section markers in the same analysis. This is independent of the edit option. Swarm tags and their contents are never sent to the segmentation model.
+- **Delete a phrase:** Click the trash icon beside a phrase to immediately remove it and its leading spaces or tabs from the prompt. Line breaks and neighboring highlights are preserved.
+- **Clear Segments** removes the highlights or discards a pending result. It never modifies the prompt. Typing directly in the prompt clears the analysis; click **Segment Prompt** again to refresh it.
+
+Only exact, unambiguous matches in the original text are highlighted. Models can miss or misclassify phrases. If the response isn't usable, try the default segmentation instructions or a model that follows JSON output instructions. The prompt limit is 8192 characters.
+
 ## Controls
 
 The cards appear in this order:
 
 - **Edit prompt** contains manual edit instructions, reference images and review options.
 - **Suggestions** contains the switch, system prompt, additional instructions, **Use Images**, **Max Tokens** and **Typing Delay**. These do not affect manual edits, which have a separate budget of 8192 tokens per pass.
-- **Parameters** controls the model, thinking and sampling for both manual edits and inline suggestions.
+- **Prompt Segmentation** contains the analysis controls, category legend and clickable phrase list.
+- **Parameters** controls the model, thinking and sampling for edits, suggestions and segmentation.
 
 **Preset** changes Temperature and Top P for both tasks, but Max Tokens only for suggestions. SwarmUI remembers the selection like other parameters.
 

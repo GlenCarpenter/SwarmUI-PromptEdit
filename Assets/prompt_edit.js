@@ -35,6 +35,121 @@ function addPromptEditTab() {
 
 addPromptEditTab();
 
+/** Page-local positive prompt history. Never retain DOM nodes or image data in snapshots. */
+class PromptEditHistory {
+    constructor(editor) {
+        this.editor = editor;
+        this.box = editor.box;
+        this.states = [this.snapshot()];
+        this.index = 0;
+        this.box.addEventListener('beforeinput', e => {
+            if (!editor.editPanel?.isConnected || this.restoring) {
+                return;
+            }
+            if (e.cancelable && (e.inputType == 'historyUndo' || e.inputType == 'historyRedo')) {
+                e.preventDefault();
+                this.move(e.inputType == 'historyUndo' ? -1 : 1);
+                return;
+            }
+            this.record();
+            let state = this.states[this.index];
+            if (state.start != this.box.selectionStart || state.end != this.box.selectionEnd) {
+                this.typing = null;
+                state.start = this.box.selectionStart;
+                state.end = this.box.selectionEnd;
+            }
+        });
+        this.box.addEventListener('blur', () => this.typing = null);
+        this.box.addEventListener('compositionstart', () => this.typing = null);
+        this.box.addEventListener('compositionend', () => this.typing = null);
+        this.box.addEventListener('keydown', e => {
+            if (!editor.editPanel?.isConnected || e.defaultPrevented || e.isComposing || editor.composing
+                || e.altKey || !(e.ctrlKey || e.metaKey)) {
+                return;
+            }
+            let key = e.key.toLowerCase();
+            if (key == 'z' || (key == 'y' && e.ctrlKey && !e.shiftKey)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                this.move(key == 'z' && !e.shiftKey ? -1 : 1);
+            }
+        }, true);
+    }
+
+    snapshot() {
+        return { text: this.box.value, start: this.box.selectionStart, end: this.box.selectionEnd };
+    }
+
+    saveHighlights() {
+        let state = this.states[this.index];
+        let segmentation = this.editor.segmentation;
+        state.segments = segmentation.original === state.text
+            ? segmentation.ranges.map(({ start, end, category }) => ({ start, end, category })) : [];
+    }
+
+    record(type) {
+        if (this.restoring || this.states[this.index].text === this.box.value) {
+            return;
+        }
+        let now = performance.now();
+        let typing = ['insertText', 'deleteContentBackward', 'deleteContentForward', 'insertCompositionText'].includes(type);
+        let merge = typing && type == this.typing && (this.editor.composing || now - this.lastInput < 750);
+        if (!merge) {
+            this.saveHighlights();
+            this.states.length = ++this.index;
+        }
+        this.states[this.index] = this.snapshot();
+        if (this.index > 100) {
+            this.states.shift();
+            this.index--;
+        }
+        this.typing = typing ? type : null;
+        this.lastInput = now;
+        this.update();
+    }
+
+    move(direction) {
+        if (this.editor.composing || this.restoring) {
+            return;
+        }
+        this.record();
+        let target = this.states[this.index + direction];
+        if (!target) {
+            return;
+        }
+        this.typing = null;
+        this.saveHighlights();
+        this.index += direction;
+        let editor = this.editor;
+        editor.clear();
+        editor.discardPromptEdit('Prompt edit discarded because the prompt changed.');
+        editor.segmentation.clear();
+        this.restoring = true;
+        try {
+            this.box.value = target.text;
+            this.box.setSelectionRange(target.start, target.end);
+            editor.original = target.text;
+            editor.start = target.start;
+            editor.end = target.end;
+            if (target.segments.length) {
+                editor.segmentation.original = target.text;
+                editor.segmentation.show(target.segments);
+            }
+            triggerChangeFor(this.box);
+        }
+        finally {
+            this.restoring = false;
+            this.update();
+        }
+        editor.editStatus.textContent = direction < 0 ? 'Prompt change undone.' : 'Prompt change redone.';
+    }
+
+    update() {
+        this.editor.undo.disabled = this.index == 0;
+        this.editor.redo.disabled = this.index == this.states.length - 1;
+    }
+}
+
 /** Previews prompt edits without modifying the generation input until acceptance. */
 class PromptEditor {
     constructor() {
@@ -53,18 +168,16 @@ class PromptEditor {
             if (this.suffix) {
                 this.accept();
             }
-            else if (this.start != this.end && this.matchesEdit() && !this.promptEdit && !num_waiting_gens && !promptTabComplete.popover) {
-                this.clear();
-                this.promptEdit = { original: this.original, selection: { start: this.start, end: this.end }, instruction: '' };
-                this.review.reference.set(this.reference.image);
-                this.review.render(this.promptEdit);
-                this.updateEditControls();
+            else if (this.start != this.end && this.matchesEdit()) {
+                this.openSelection(this.start, this.end);
             }
         });
         getRequiredElementById('alt_prompt_region').append(this.preview);
         this.ghost = createDiv(null, 'prompt-predict-ghost');
         this.ghost.setAttribute('aria-hidden', 'true');
         this.box.parentElement.append(this.ghost);
+        this.segmentation = new PromptSegmentation(this);
+        this.history = new PromptEditHistory(this);
         this.box.addEventListener('focus', () => this.syncGeneration());
         this.statusObserver = new MutationObserver(() => this.syncGeneration());
         this.statusObserver.observe(getRequiredElementById('num_jobs_span'), { childList: true });
@@ -86,6 +199,9 @@ class PromptEditor {
         this.onSuggestionChange = () => this.clear();
         this.onSettingChange = () => {
             this.clear();
+            if (this.segmentation.job) {
+                this.segmentation.clear('Settings changed. Segment again to retry.');
+            }
             this.discardPromptEdit('Prompt edit discarded because settings changed.');
             this.syncGeneration();
         };
@@ -96,11 +212,21 @@ class PromptEditor {
         });
         postParamBuildSteps.push(() => this.bindSettings());
         this.bindSettings();
-        this.box.addEventListener('input', () => {
+        this.box.addEventListener('input', e => {
+            if (this.history.restoring || !this.editPanel?.isConnected) {
+                return;
+            }
+            this.history.record(e.inputType);
+            this.segmentation.update();
             if (this.promptEdit && this.promptEdit.original != this.box.value) {
                 this.discardPromptEdit('Prompt edit discarded because the original prompt changed.');
             }
             this.schedule();
+        });
+        this.box.addEventListener('change', () => {
+            if (this.editPanel?.isConnected) {
+                this.history.record();
+            }
         });
         this.box.addEventListener('blur', () => this.clear());
         this.box.addEventListener('compositionstart', () => {
@@ -128,9 +254,21 @@ class PromptEditor {
         }, true);
     }
 
+    openSelection(start, end) {
+        if (!this.editPanel?.isConnected || this.promptEdit || num_waiting_gens || promptTabComplete.popover || this.composing) {
+            return;
+        }
+        this.clear();
+        this.promptEdit = { original: this.box.value, selection: { start, end }, instruction: '' };
+        this.review.reference.set(this.reference.image);
+        this.review.render(this.promptEdit);
+        this.updateEditControls();
+    }
+
     /** Reconnect to the group when Swarm rebuilds the parameter panel. */
     bindSettings() {
         this.clear();
+        this.segmentation.clear();
         this.discardPromptEdit('Prompt edit discarded because the parameter panel was rebuilt.');
         this.imageObserver.disconnect();
         let panel = document.getElementById('input_group_content_promptedit');
@@ -171,7 +309,7 @@ class PromptEditor {
                     ['ppeditsystemprompt']],
                 ['Suggestions', 'Enable inline completions as you type. Press Tab to accept or Escape to dismiss. These settings do not affect manual edits.',
                     ['ppsystemprompt', 'ppadditionalinstructions', 'ppuseimages', 'ppmaxtokens', 'pptypingdelayms']],
-                ['Parameters', 'Global settings affect both edits and suggestions. Manual edits have a separate budget of 8192 tokens per pass.',
+                ['Parameters', 'Global settings affect edits, suggestions and segmentation. Manual edits have a separate budget of 8192 tokens per pass.',
                     ['ppmodel', 'ppencodertype', 'ppthinking', 'pppreset',
                         'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty']]
             ];
@@ -189,6 +327,9 @@ class PromptEditor {
                 description.textContent = translate(help);
                 section.append(heading, description);
                 this.addParameterControls(panel, section, ids, displayNames);
+                if (title == 'Parameters') {
+                    panel.append(this.segmentation.card);
+                }
                 panel.append(section);
             }
         }
@@ -238,12 +379,18 @@ class PromptEditor {
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
                     <button type="button" class="basic-button" id="pp_edit_discard" hidden>Cancel</button>
+                    <button type="button" class="basic-button" id="pp_undo" title="Undo a positive prompt change (Ctrl/Cmd+Z)">Undo</button>
+                    <button type="button" class="basic-button" id="pp_redo" title="Redo a positive prompt change (Ctrl/Cmd+Shift+Z or Ctrl+Y)">Redo</button>
                 </div>
                 <span id="pp_edit_status" role="status" aria-live="polite"></span>`;
             this.editInstruction = this.editPanel.querySelector('#pp_edit_instruction');
             this.editSubPrompts = this.editPanel.querySelector('#pp_edit_sub_prompts');
             this.editAutoApply = this.editPanel.querySelector('#pp_edit_auto_apply');
             this.editSubmit = this.editPanel.querySelector('#pp_edit_submit');
+            this.undo = this.editPanel.querySelector('#pp_undo');
+            this.redo = this.editPanel.querySelector('#pp_redo');
+            this.undo.onclick = () => this.history.move(-1);
+            this.redo.onclick = () => this.history.move(1);
             this.review = new PromptEditReview(this);
             this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
@@ -271,6 +418,7 @@ class PromptEditor {
             this.editDiscard.addEventListener('click', () => this.discardPromptEdit('Prompt edit discarded.'));
         }
         section.append(this.editPanel);
+        this.history.update();
         this.updateEditControls();
     }
 
@@ -396,8 +544,17 @@ class PromptEditor {
         }
         let { completion, selection } = this.promptEdit;
         this.discardPromptEdit('Edited prompt applied.');
+        this.replacePrompt(completion, selection?.start ?? 0, selection?.end ?? this.box.value.length, selection);
+    }
+
+    replacePrompt(text, start, end, selection) {
         this.clear();
-        this.box.setRangeText(completion, selection?.start ?? 0, selection?.end ?? this.box.value.length, 'end');
+        this.history.record();
+        this.box.setRangeText(text, start, end, 'end');
+        this.history.record();
+        if (selection) {
+            this.segmentation.replace(selection, text);
+        }
         triggerChangeFor(this.box);
     }
 
@@ -406,6 +563,7 @@ class PromptEditor {
     }
 
     updateEditControls() {
+        this.segmentation.update();
         if (!this.editPanel) {
             return;
         }
@@ -758,6 +916,10 @@ class PromptEditor {
             this.requestPromptEdit();
             return;
         }
+        if (this.segmentation.job) {
+            this.segmentation.request();
+            return;
+        }
         if (!this.pending || !this.eligible()) {
             return;
         }
@@ -822,7 +984,20 @@ class PromptEditor {
     }
 
     /** Mirror the textarea's layout without modifying its value, selection or scroll height. */
+    alignMirror(mirror) {
+        let box = this.box;
+        let style = getComputedStyle(box);
+        for (let key of ['font', 'lineHeight', 'letterSpacing', 'wordSpacing', 'padding', 'whiteSpace', 'overflowWrap', 'wordBreak', 'tabSize', 'direction', 'textAlign']) {
+            mirror.style[key] = style[key];
+        }
+        Object.assign(mirror.style, {
+            left: `${box.offsetLeft + box.clientLeft}px`, top: `${box.offsetTop + box.clientTop}px`,
+            width: `${box.clientWidth}px`, height: `${box.clientHeight}px`
+        });
+    }
+
     render() {
+        this.segmentation.render();
         if (!this.suffix) {
             return;
         }
@@ -831,15 +1006,9 @@ class PromptEditor {
             return;
         }
         let box = this.box;
-        let style = getComputedStyle(box);
         let ghost = this.ghost;
-        for (let key of ['font', 'lineHeight', 'letterSpacing', 'wordSpacing', 'padding', 'whiteSpace', 'overflowWrap', 'wordBreak', 'tabSize', 'direction', 'textAlign']) {
-            ghost.style[key] = style[key];
-        }
-        Object.assign(ghost.style, {
-            left: `${box.offsetLeft + box.clientLeft}px`, top: `${box.offsetTop + box.clientTop}px`,
-            width: `${box.clientWidth}px`, height: `${box.clientHeight}px`, color: style.color
-        });
+        this.alignMirror(ghost);
+        ghost.style.color = getComputedStyle(box).color;
         ghost.textContent = this.original;
         let tail = createSpan(null, 'prompt-predict-tail');
         tail.textContent = this.suffix;
@@ -876,10 +1045,7 @@ class PromptEditor {
         if (!this.suffix || (this.preview.hidden && this.ghost.hidden) || !this.eligible()) {
             return false;
         }
-        let suffix = this.suffix;
-        this.clear();
-        this.box.setRangeText(suffix, this.start, this.end, 'end');
-        triggerChangeFor(this.box);
+        this.replacePrompt(this.suffix, this.start, this.end);
         return true;
     }
 }

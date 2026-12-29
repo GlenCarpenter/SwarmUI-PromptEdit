@@ -107,6 +107,7 @@ const refreshParameterValues = (_, type, done) => {
 const showError = message => errors.push(message);
 </script>
 <script src="../Assets/prompt_review.js"></script>
+<script src="../Assets/prompt_segments.js"></script>
 <script src="../Assets/prompt_edit.js"></script>
 <script src="../Assets/system_prompts.js"></script>
 <script>
@@ -137,10 +138,14 @@ async function run() {
     check(genTabLayout.managedTabs.length === 1 && genTabLayout.managedTabs[0].contentElem === tab
         && document.querySelector('#bottombartabcollection a').textContent === 'Prompt Edit', 'register native bottom bar tab');
     const group = document.getElementById('pp_suggestions_enabled');
+    const undo = document.getElementById('pp_undo');
+    const redo = document.getElementById('pp_redo');
+    check(undo.disabled && redo.disabled, 'history starts empty');
     const parameters = tab.querySelector('#input_ppmodel').closest('.pp-section');
-    const [editCard, suggestionSettings, parameterCard] = tab.querySelectorAll('.pp-section');
-    check(editCard.contains(tab.querySelector('#pp_edit_panel')) && suggestionSettings.contains(group) && parameterCard === parameters,
-        'show Edit prompt, Suggestions and Parameters in order');
+    const [editCard, suggestionSettings, segmentationCard, parameterCard] = tab.querySelectorAll('.pp-section');
+    check(editCard.contains(tab.querySelector('#pp_edit_panel')) && suggestionSettings.contains(group)
+        && segmentationCard.id === 'pp_segmentation' && parameterCard === parameters,
+        'show Edit prompt, Suggestions, Prompt Segmentation and Parameters in order');
     check(parameters.contains(tab.querySelector('#input_pptemperature')), 'keep shared controls in Parameters');
     check(['ppuseimages', 'ppmaxtokens', 'pptypingdelayms'].every(id => suggestionSettings.querySelector(`#input_${id}`)?.closest('.auto-input').textContent.includes('Suggestions Only')),
         'group and label suggestion settings inside Suggestions');
@@ -151,7 +156,7 @@ async function run() {
     check(!tab.textContent.includes('[PP]') && tab.textContent.includes('Suggestions System Prompt')
         && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels with stable parameter IDs');
     check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
-        && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_pp]').length === 15,
+        && tab.querySelectorAll('.pp-section').length === 4 && tab.querySelectorAll('.pp-section [id^=input_pp]').length === 15,
         'move toggle and all controls out of the sidebar without duplicates');
     check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptedit.visible,
         'closed sidebar state and sidebar filtering do not hide the tab controls');
@@ -294,6 +299,10 @@ async function run() {
     check(!button.hidden && box.value === 'a lighthouse on a coast', 'preview without modifying prompt');
     key('Tab');
     check(box.value === 'a lighthouse at sunset on a coast', 'insert with spacing');
+    undo.click();
+    check(box.value === 'a lighthouse on a coast' && !redo.disabled, 'undo an accepted suggestion in one step');
+    redo.click();
+    check(box.value === 'a lighthouse at sunset on a coast' && redo.disabled, 'redo the accepted suggestion');
 
     const review = document.getElementById('pp_review');
     const reviewSubmit = document.getElementById('pp_review_submit');
@@ -772,6 +781,83 @@ async function run() {
     const noReference = startPromptEdit();
     check(!noReference.input.promptimages && !noReference.input.ppuseimages, 'removed reference is not sent again');
     noReference.reply({ interrupted: true });
+    const segment = document.getElementById('pp_segment');
+    const clearSegments = document.getElementById('pp_clear_segments');
+    const segmentCard = document.getElementById('pp_segmentation');
+    const layer = document.querySelector('.pp-segment-layer');
+    const scene = 'A dog runs <lora:dog:1>\n<refiner>in sunlight';
+    edit(scene, 0);
+    segment.click();
+    const globalSegments = requests.shift();
+    check(globalSegments.input.context === scene && globalSegments.input.segmentationPrompt.includes('Character')
+        && !globalSegments.input.processSubPrompts && !globalSegments.input.ppuseimages && !globalSegments.input.promptimages,
+        'segmentation uses a dedicated text-only request, global by default');
+    clearSegments.click();
+    globalSegments.reply({ segments: [{ start: 0, end: 5, category: 'Character' }] });
+    check(layer.hidden && box.value === scene, 'clearing pending segmentation ignores the late result');
+    segmentCard.querySelector('input').click();
+    segment.click();
+    const allSegments = requests.shift();
+    check(allSegments.input.processSubPrompts, 'include Swarm sub-prompts on request');
+    allSegments.reply({ segments: [
+        { start: 0, end: 5, category: 'Character' },
+        { start: 2, end: 10, category: 'Objects' },
+        { start: 6, end: 10, category: 'Action' },
+        { start: 11, end: 23, category: 'Other' },
+        { start: scene.indexOf('sunlight'), end: scene.length, category: 'Lighting' }
+    ] });
+    check(layer.textContent === scene && !layer.hidden && layer.children.length === 3 && box.value === scene
+        && layer.children[0].style.backgroundColor !== layer.children[1].style.backgroundColor,
+        'show distinct non-overlapping highlights without changing the prompt or marking tags');
+    const hit = layer.children[0].getBoundingClientRect();
+    box.dispatchEvent(new MouseEvent('click', { clientX: hit.left + 3, clientY: hit.top + 3, altKey: true }));
+    check(!review.open, 'Alt-click bypasses segment editing');
+    box.dispatchEvent(new MouseEvent('click', { clientX: hit.left + 3, clientY: hit.top + 3 }));
+    check(review.open && oldText.textContent === 'A dog', 'clicking a highlight opens Edit Selection');
+    submitSelection('Make it a kitten.');
+    const segmentEdit = requests.shift();
+    check(segmentEdit.input.selected === 'A dog' && segmentEdit.input.context === '', 'send only the chosen segment for editing');
+    segmentEdit.reply({ completion: 'A kitten' });
+    apply.click();
+    check(box.value === scene.replace('A dog', 'A kitten') && layer.textContent === box.value, 'keep highlights aligned after replacing a segment');
+    const deleteAction = segmentCard.querySelector('.pp-segment-row:nth-child(2) .pp-segment-delete');
+    check(deleteAction.title.includes('from the prompt'), 'trash tooltip explains that it changes the prompt');
+    deleteAction.click();
+    check(!review.open && box.value === 'A kitten <lora:dog:1>\n<refiner>in sunlight'
+        && layer.textContent === box.value && layer.children.length === 2, 'delete only the phrase and its leading space, preserving tags and remaining highlights');
+    undo.click();
+    check(box.value === scene.replace('A dog', 'A kitten') && layer.children.length === 3 && layer.children[1].textContent === 'runs',
+        'undo deletion restores the phrase and segment boundaries');
+    undo.click();
+    check(box.value === scene && layer.children[0].textContent === 'A dog', 'undo a segment rewrite with its earlier highlights');
+    redo.click();
+    redo.click();
+    check(layer.children.length === 2 && layer.textContent === box.value && !requests.length, 'redo restores highlights without inference');
+    segmentCard.querySelector('.pp-segment-row:last-child .pp-category').click();
+    check(oldText.textContent === 'sunlight', 'later sub-prompt remains editable at its shifted offset');
+    reviewCancel.click();
+    clearSegments.click();
+    check(layer.hidden && !layer.textContent && box.value.includes('A kitten'), 'clear highlights without changing prompt text');
+    edit('dog '.repeat(17), 0);
+    segment.click();
+    requests.shift().reply({ segments: Array.from({ length: 17 }, (_, i) =>
+        ({ start: i * 4, end: i * 4 + 3, category: 'Character' })) });
+    const phraseList = segmentCard.querySelector('.pp-segment-list');
+    check(phraseList.scrollHeight > phraseList.clientHeight
+        && [...phraseList.querySelectorAll('button')].every(row => row.clientHeight >= row.scrollHeight),
+        'long segment lists scroll without shrinking or clipping individual rows');
+    edit('First line\n  Second line', 0);
+    segment.click();
+    requests.shift().reply({ segments: [{ start: 13, end: 24, category: 'Other' }] });
+    phraseList.querySelector('.pp-segment-delete').click();
+    check(box.value === 'First line\n' && layer.hidden && clearSegments.disabled, 'remove leading spaces but preserve the newline when deleting the last segment');
+    segment.click();
+    edit('Changed while segmenting', 0);
+    requests.shift().reply({ segments: [{ start: 0, end: 5, category: 'Character' }] });
+    check(layer.hidden && !segment.disabled, 'ignore stale results when prompt text changes');
+    segment.click();
+    requests.shift().fail('No model response');
+    check(!segment.disabled && segmentCard.textContent.includes('No model response'), 'report segmentation failures and allow retry');
     check(!errors.length && !requests.length, 'all expected errors and requests handled');
     editInstruction.blur();
     document.getElementById('main_inputs_area').append(originalGroup);
@@ -781,6 +867,44 @@ async function run() {
         && tab.querySelectorAll('#pp_prompt_edit').length === 1 && tab.contains(editInstruction),
         'rebuilding sidebar replaces old inputs and reconnects editors in the same tab');
     check(requests.shift().api === 'PromptPredictListPresets' && !requests.length, 'rebind rebuilt preset controls once');
+    check(tab.contains(segment) && document.querySelectorAll('.pp-segment-layer').length === 1, 'reconnect segmentation after panel rebuild');
+    check(!undo.disabled && tab.contains(undo), 'history survives rebuilding the parameter panel');
+    box.focus();
+    edit('A', 1);
+    function manual(type, text) {
+        box.dispatchEvent(new InputEvent('beforeinput', { inputType: type, cancelable: true }));
+        box.value = text;
+        box.setSelectionRange(text.length, text.length);
+        box.dispatchEvent(new InputEvent('input', { inputType: type }));
+    }
+    function shortcut(target, key, modifiers) {
+        return target.dispatchEvent(new KeyboardEvent('keydown', { key, ...modifiers, bubbles: true, cancelable: true }));
+    }
+    manual('insertText', 'A b');
+    manual('insertText', 'A be');
+    manual('insertText', 'A bee');
+    manual('insertFromPaste', 'A bee on a flower');
+    manual('deleteByCut', 'A bee');
+    check(!shortcut(box, 'z', { ctrlKey: true }) && box.value === 'A bee on a flower', 'undo cut separately');
+    undo.click();
+    check(box.value === 'A bee', 'undo paste separately');
+    check(!shortcut(box, 'z', { metaKey: true }) && box.value === 'A', 'undo continuous typing as one change');
+    check(!shortcut(box, 'Z', { metaKey: true, shiftKey: true }) && box.value === 'A bee', 'Cmd+Shift+Z redoes typing');
+    check(!shortcut(box, 'y', { ctrlKey: true }) && box.value === 'A bee on a flower', 'Ctrl+Y redoes paste');
+    manual('insertText', 'A bee on a flower.');
+    check(redo.disabled && shortcut(editInstruction, 'z', { ctrlKey: true }) && box.value === 'A bee on a flower.',
+        'manual edits replace the redo branch and other fields retain native shortcuts');
+    for (let i = 0; i <= 100; i++) {
+        edit(`Version ${i}`, 0);
+    }
+    for (let i = 0; i < 100; i++) {
+        undo.click();
+    }
+    check(undo.disabled && box.value === 'Version 0' && !redo.disabled, 'retain exactly 100 undo steps');
+    for (let i = 0; i < 100; i++) {
+        redo.click();
+    }
+    check(redo.disabled && box.value === 'Version 100' && !requests.length, 'restore the latest state without model requests');
     results.textContent = 'Passed';
 }
 run().catch(error => {

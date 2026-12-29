@@ -99,13 +99,70 @@
 .alt_prompt_textboxes:has(.prompt-predict-ghost) {
     position: relative;
 }
-.prompt-predict-ghost {
+.prompt-predict-ghost, .pp-segment-layer {
     position: absolute;
     box-sizing: border-box;
     overflow: hidden;
     pointer-events: none;
-    visibility: hidden;
     user-select: none;
+}
+.prompt-predict-ghost {
+    visibility: hidden;
+}
+.pp-segment-layer {
+    color: transparent;
+    z-index: 1;
+}
+.pp-segment-layer span {
+    border-radius: 0.2em;
+}
+.pp-segment-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.65rem;
+    font-size: 0.9em;
+}
+.pp-category::before {
+    content: "";
+    display: inline-block;
+    background: var(--pp-color);
+    width: 0.75em;
+    height: 0.75em;
+    margin-right: 0.35em;
+    border-radius: 50%;
+}
+.pp-segment-list {
+    display: grid;
+    grid-auto-rows: max-content;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+    max-height: 16rem;
+    overflow: auto;
+}
+.pp-segment-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem;
+}
+.pp-segment-delete {
+    display: grid;
+    place-items: center;
+    min-width: 2rem;
+}
+.pp-segment-delete:hover:not(:disabled) {
+    background-color: #a52a32;
+    color: white;
+}
+.pp-segment-list .pp-category {
+    min-width: 0;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#pp_segmentation textarea {
+    width: 100%;
+    box-sizing: border-box;
 }
 .prompt-predict-tail {
     visibility: visible;
