@@ -949,7 +949,7 @@ async function run() {
         && oldText.children[1].style.backgroundColor === layer.children[1].style.backgroundColor,
         'original preserves prompt tags and matches the prompt highlight colors');
     check(reviewSubmit.textContent === 'Rewrite Segments', 'label the segment rewrite action');
-    check(actionChip.ariaPressed === 'true' && review.querySelectorAll('.pp-segment-key .pp-category').length === 9
+    check(actionChip.ariaPressed === 'true' && review.querySelectorAll('.pp-segment-key .pp-category').length === 11
         && actionChip.textContent === 'runs' && actionChip.style.backgroundColor !== referenceList.querySelector('button').style.backgroundColor,
         'colored chips start active with a legend');
     actionChip.focus();
@@ -1029,6 +1029,23 @@ async function run() {
     check(box.value === beforeBatch && !review.open && layer.children.length === 3, 'cancel discards staged removals without losing highlights');
     clearSegments.click();
     check(layer.hidden && !layer.textContent && box.value.includes('A kitten'), 'clear highlights without changing prompt text');
+    const sign = 'a sign reading "OPEN"';
+    const voice = 'a voice saying "OPEN"';
+    edit(`${sign}, ${voice}`, 0);
+    segment.click();
+    requests.shift().reply({ segments: [
+        { start: 0, end: sign.length, category: 'Text' },
+        { start: sign.length + 2, end: box.value.length, category: 'Dialogue' }
+    ] });
+    check(layer.children.length === 2 && layer.children[0].style.backgroundColor !== layer.children[1].style.backgroundColor,
+        'visible and spoken words have distinct highlights');
+    editSegments.click();
+    const wordChips = referenceList.querySelectorAll('button');
+    check(wordChips[0].title === 'Text' && wordChips[1].title === 'Dialogue', 'identify visible and spoken phrases in the modal');
+    wordChips[0].click();
+    check(oldText.querySelector('.pp-omitted').textContent === sign && wordChips[1].ariaPressed === 'true',
+        'exclude visible text independently of dialogue with identical wording');
+    reviewCancel.click();
     edit('dog '.repeat(199), 0);
     segment.click();
     requests.shift().reply({ segments: Array.from({ length: 100 }, (_, i) =>

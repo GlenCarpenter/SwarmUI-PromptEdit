@@ -38,10 +38,13 @@ public class PromptEditExtension : Extension
     private const string DefaultPrompt = "Continue the unfinished image prompt in the same language and style. Return only the words to append, without repeating the prompt, quotes, tags or commentary.";
     private const string DefaultEditPrompt = "### Handling edit requests\n" + EditRequestRules;
     private const string DefaultSegmentationPrompt =
-        "Split this image prompt into meaningful phrases that can be edited independently. "
+        "Split this image or video prompt into meaningful phrases that can be edited independently. "
         + "Keep modifiers with their subjects. Separate physical appearance, clothing, actions and surroundings. "
         + "Classify camera angle and framing as Composition, artistic medium as Style and props as Objects. "
-        + "Use only these categories: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Other. Skip punctuation and connectors between phrases.";
+        + "Classify visible writing, typography, signs' wording, labels, subtitles and speech bubbles as Text. "
+        + "Classify audible speech, conversations, narration and voiceovers as Dialogue. "
+        + "Use context, not quotation marks alone: a sign reading \"OPEN\" is Text, while a voice saying \"OPEN\" is Dialogue. "
+        + "Use only these categories: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Text, Dialogue, Other. Skip punctuation and connectors between phrases.";
     private const string EditRequestRules =
         "When the user asks for an edit (e.g., \u201creplace X with Y,\u201d \u201cchange the location to\u2026,\u201d \u201cmake her wear\u2026,\u201d \u201cswap the characters,\u201d \u201cchange the color of\u2026\u201d):\n\n"
         + "- Treat the edit instruction as authoritative. Apply the requested changes fully, even if they conflict with earlier descriptions or the original story.\n"

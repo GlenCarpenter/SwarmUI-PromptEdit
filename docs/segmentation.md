@@ -35,6 +35,13 @@ Each highlighted Swarm section is rewritten independently using **Edit System Pr
 
 **Clear Segments** removes highlights or discards a pending analysis without changing the prompt. Typing directly in the prompt also clears the analysis. Click **Segment Prompt** to refresh it.
 
-Use **Segmentation System Prompt → Edit** to [customize the instructions](options.md#manage-system-prompts). Keep the legend's category names: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, and Other.
+Use **Segmentation System Prompt → Edit** to [customize the instructions](options.md#manage-system-prompts). Keep the legend's category names: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Text, Dialogue, and Other.
+
+The default instructions distinguish words the viewer sees from words the viewer hears:
+
+- **Text** (lime green): visible writing, typography, signage, labels, subtitles, and speech bubbles. Example: `a sign reading "OPEN"`.
+- **Dialogue** (lavender blue): spoken lines, narration, and voiceovers. Example: `a voice saying "OPEN"`.
+
+In **Edit Segments**, try `Translate the signs into French but leave the dialogue unchanged.` If you use a saved custom segmentation prompt, add both categories to its instructions or switch to **Default**.
 
 Phrases are matched in reading order, ignoring case but preserving the original text. Ambiguous or rewritten phrases may remain unhighlighted. If results are missing, try **Default** and a model that follows JSON instructions. The prompt limit is 8192 characters.

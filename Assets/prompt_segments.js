@@ -6,7 +6,8 @@ class PromptSegmentation {
         this.categories = new Map([
             ['Character', '#b28aff'], ['Clothing', '#ff9a42'], ['Action', '#509cff'],
             ['Background', '#4bc97d'], ['Lighting', '#f3cd39'], ['Style', '#fa6262'],
-            ['Composition', '#f788ca'], ['Objects', '#37cad6'], ['Other', '#a0a5af']
+            ['Composition', '#f788ca'], ['Objects', '#37cad6'], ['Text', '#b8e34b'],
+            ['Dialogue', '#8795ff'], ['Other', '#a0a5af']
         ]);
         this.card = document.createElement('section');
         this.card.className = 'pp-section';
