@@ -107,28 +107,37 @@ public class PromptEditExtension : Extension
         // Swarm derives IDs from names. Keep the registered prefix for saved values and hide it in the tab.
         model = Register<string>(new("[PP] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
             UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session)]));
-        encoderType = Register<string>(new("[PP] Encoder Type", "", "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
+        encoderType = Register<string>(new("[PP] Encoder Type",
+            "Only used for a separate encoder. Leave Auto for weight detection, or choose the loader type required by your encoder.",
+            "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
         useImages = Register<bool>(new("[PP] Use Images",
             "Send attached prompt images, Init Image and Video End Image to the configured backend for suggestions and manual edits. Requires a vision-capable model. Not required for Edit reference images.", "false"));
-        systemPrompt = Register<string>(new("[PP] System Prompt", "Choose a saved prompt or None for the model's own template. Use Edit to manage your prompts.",
+        systemPrompt = Register<string>(new("[PP] System Prompt", "Sets the style of inline suggestions only. Choose None to omit the system message, or Edit to manage saved suggestion prompts.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
-        editSystemPrompt = Register<string>(new("[PP] Edit System Prompt", "System prompt for instruction-driven edits only. Use Edit to manage editing prompts separately from autocomplete prompts.",
+        editSystemPrompt = Register<string>(new("[PP] Edit System Prompt", "Guides manual edits and selection rewrites. Choose Image-to-Text to describe a reference image instead of rewriting the positive prompt. Does not affect suggestions.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User, editing: true).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
         additionalInstructions = Register<string>(new("[PP] Additional Instructions",
-            "Optional guidance for inline suggestions only. This does not change your saved system prompt.",
+            "Add guidance for inline suggestions, such as 'Focus on lighting'. This supplements the suggestion system prompt without changing the saved version.",
             "", IgnoreIf: "", ViewType: ParamViewType.BIG));
-        preset = Register<string>(new("[PP] Preset", "Sets Max Tokens, Temperature and Top P. Short, Medium and Long also add editable length guidance to Additional Instructions.",
+        preset = Register<string>(new("[PP] Preset", "Sets Temperature and Top P for edits and suggestions, plus Max Tokens for suggestions only. Short, Medium and Long also add editable length guidance to suggestion instructions.",
             "Medium", GetValues: session => [.. PresetsFor(session?.User).Properties().Select(p => p.Name), "Custom"], ValidateValues: false));
-        temperature = Register<double>(new("[PP] Temperature", "", "0.45", Min: 0.01, Max: 2, Step: 0.01));
-        topK = Register<int>(new("[PP] Top K", "", "40", Min: 0, Max: 1000));
-        topP = Register<double>(new("[PP] Top P", "", "0.9", Min: 0, Max: 1, Step: 0.01));
-        minP = Register<double>(new("[PP] Min P", "", "0.05", Min: 0, Max: 1, Step: 0.01));
-        repetitionPenalty = Register<double>(new("[PP] Repetition Penalty", "", "1.05", Min: 0.01, Max: 5, Step: 0.01));
-        maxTokens = Register<int>(new("[PP] Max Tokens", "", "24", Min: 1, Max: 512));
-        Register<int>(new("[PP] Typing Delay (ms)", "", "500", Min: 100, Max: 5000));
-        thinking = Register<bool>(new("[PP] Thinking", "", "false"));
+        temperature = Register<double>(new("[PP] Temperature", "Lower values favor predictable wording. Raise this for more varied phrasing.",
+            "0.45", Min: 0.01, Max: 2, Step: 0.01));
+        topK = Register<int>(new("[PP] Top K", "Limits each choice to the K most likely tokens. Lower values narrow the choices. Set to 0 to disable this filter.",
+            "40", Min: 0, Max: 1000));
+        topP = Register<double>(new("[PP] Top P", "Keeps the most likely tokens until their combined probability reaches this value. Lower values reduce variety. Set to 1 to disable this filter.",
+            "0.9", Min: 0, Max: 1, Step: 0.01));
+        minP = Register<double>(new("[PP] Min P", "Filters out unlikely tokens relative to the most likely one. At 0.05, a token needs at least 5% of the leading token's probability. Set to 0 to disable.",
+            "0.05", Min: 0, Max: 1, Step: 0.01));
+        repetitionPenalty = Register<double>(new("[PP] Repetition Penalty", "Values above 1 discourage repeated wording. Too high can suppress intentional repeats such as names. Use 1 for no penalty.",
+            "1.05", Min: 0.01, Max: 5, Step: 0.01));
+        maxTokens = Register<int>(new("[PP] Max Tokens", "Maximum output per inline suggestion, not a word count or target length. A token can be part of a word. Manual edits use a separate 8192-token budget per pass.",
+            "24", Min: 1, Max: 512));
+        Register<int>(new("[PP] Typing Delay (ms)", "How long to wait after typing or moving the cursor before requesting an inline suggestion. Increase this to send fewer requests while typing.",
+            "500", Min: 100, Max: 5000));
+        thinking = Register<bool>(new("[PP] Thinking", "Lets supported models reason before answering. This can slow responses and use up the output budget, especially for short suggestions.", "false"));
     }
 
     private static JObject ReadLibrary(User user, string key)

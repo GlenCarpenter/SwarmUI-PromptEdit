@@ -138,8 +138,15 @@ async function run() {
         && document.querySelector('#bottombartabcollection a').textContent === 'Prompt Edit', 'register native bottom bar tab');
     const group = document.getElementById('pp_suggestions_enabled');
     const parameters = tab.querySelector('#input_ppmodel').closest('.pp-section');
-    check(parameters.querySelector('#input_ppuseimages')?.closest('.auto-input').querySelector('.auto-input-name').textContent === 'Use Images For Suggestions',
-        'keep the shared image checkbox under Parameters with its display name and stable ID');
+    const [globalSettings, suggestionSettings] = parameters.querySelectorAll('fieldset');
+    check(globalSettings.querySelector('legend').textContent === 'Global'
+        && globalSettings.querySelector('#input_ppuseimages')?.closest('.auto-input').textContent.includes('Use Images (Edits & Suggestions)')
+        && globalSettings.contains(tab.querySelector('#input_pptemperature')), 'group shared controls under Global');
+    check(suggestionSettings.querySelector('legend').textContent === 'Suggestions Only'
+        && ['ppmaxtokens', 'pptypingdelayms'].every(id => suggestionSettings.querySelector(`#input_${id}`)?.closest('.auto-input').textContent.includes('Suggestions Only')),
+        'group and label suggestion limits separately within Parameters');
+    check([...tab.querySelectorAll('.pp-section')].every(card => card.querySelector('small')?.textContent.trim())
+        && group.closest('.pp-section').contains(tab.querySelector('#input_ppadditionalinstructions')), 'explain each card and keep suggestion instructions beside the switch');
     check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_ppsystemprompt'))
         && parameters.contains(tab.querySelector('#input_pppreset')), 'saved switch belongs to Suggestions and sampling shares model section');
     check(!tab.textContent.includes('[PP]') && tab.textContent.includes('Suggestions System Prompt')

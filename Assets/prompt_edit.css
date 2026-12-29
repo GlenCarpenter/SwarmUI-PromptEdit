@@ -163,6 +163,25 @@
     font-weight: bold;
     margin: 0;
 }
+.pp-section > fieldset {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.pp-section > fieldset + fieldset {
+    border-top: 1px solid var(--light-border, gray);
+    padding-top: 0.5rem;
+}
+.pp-section > fieldset > legend {
+    float: left;
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: bold;
+}
 .pp-section .auto-input {
     min-width: 0;
     max-width: none;

@@ -14,7 +14,7 @@ Create or edit the Generate tab's positive prompt with natural-language instruct
 
 - **Describe an image:** Choose **Image-to-Text** under **Edit System Prompt**, add a reference image and click **Submit**. No instructions are required. Optionally specify a focus, such as `Describe the dog's markings in detail.`, or request a change, such as `Replace the dog's black cap with a red one.` This mode describes the image with your requested changes instead of editing the existing positive prompt. **Accept** replaces that prompt, so turn off **Automatically apply edits** if you want to review the description first.
 - **Create from scratch:** Leave the positive prompt empty, type `Create a prompt about a dog riding a skateboard` in **Edit instructions**, then click **Submit** or press **Alt+Enter**. The result is prompt text, not an image.
-- **Use a reference:** With a vision-capable model, drop one JPEG, PNG or WebP file into **Edit prompt** or click the dropzone to browse. For example, `Create a prompt showing this dog riding a skateboard. Describe the dog in detail.` The reference is sent to the configured backend on each explicit submission until you remove it or reload. It is not attached to image generations or automatic suggestions. You don't need to enable **Use Images For Suggestions**. If enabled, those other images follow this reference within the 50-image limit.
+- **Use a reference:** With a vision-capable model, drop one JPEG, PNG or WebP file into **Edit prompt** or click the dropzone to browse. For example, `Create a prompt showing this dog riding a skateboard. Describe the dog in detail.` The reference is sent to the configured backend on each explicit submission until you remove it or reload. It is not attached to image generations or automatic suggestions. You don't need to enable **Use Images (Edits & Suggestions)**. If enabled, those other images follow this reference within the 50-image limit.
 - **Edit by instruction:** In the tab's **Edit prompt** section, enter a request under **Edit instructions** and click **Submit** or press **Alt+Enter**. For example, `Replace all mentions of "roller skates" with "a skateboard"`. By default, only the global text before the first Swarm section is edited, regardless of the cursor or selection.
 - **Process Sub-Prompts:** Turn this on to apply the same instructions independently to each nonempty section (`<refiner>`, `<edit[0]>`, `<segment>`, `<segment:...>`, `<region:...>`, `<object:...>`, `<video>`, etc.). Each takes an extra model pass. You review or automatically apply one combined result. This option is off by default and does not apply to Edit Selection or Image-to-Text.
 - **Prompt tags:** Tags such as `<peignore:...>`, `<lora:...>` and `<wd14tagger>` are not sections. The model never sees these tags or their contents, including nested functions. Leading tags stay before the edited text; other tags are reinserted unchanged after it within the same section. Unedited sections stay intact.
@@ -33,9 +33,14 @@ Use the switch in **Suggestions** to enable inline completions. It remembers the
 
 ## Controls
 
-**Parameters** combines model and sampling controls. Choose **Preset** to apply these three editable controls. SwarmUI remembers the selection like other parameters.
+The **Parameters** card has two groups:
 
-| Preset | Max Tokens | Temperature | Top P |
+- **Global** controls the model, image inputs, thinking and sampling for both manual edits and inline suggestions.
+- **Suggestions Only** controls **Max Tokens** and **Typing Delay**. These never limit manual edits, which have a separate budget of 8192 tokens per pass. The switch, system prompt and additional instructions stay in the **Suggestions** card.
+
+**Preset** changes Temperature and Top P for both tasks, but Max Tokens only for suggestions. SwarmUI remembers the selection like other parameters.
+
+| Preset | Max Tokens (Suggestions Only) | Temperature | Top P |
 | --- | ---: | ---: | ---: |
 | Short | 12 | 0.35 | 0.85 |
 | Medium (default) | 24 | 0.45 | 0.90 |
@@ -46,13 +51,14 @@ Adjusting any of these controls switches to **Custom** without changing a saved 
 Short, Medium and Long also put editable length guidance in **Additional Instructions**: a few words, one short phrase or several connected phrases. Switching between them replaces the preset's first line and keeps your other instructions. Custom presets store only the three numeric settings. Max Tokens is a limit, not a guaranteed output length.
 
 - **Encoder Type:** Applies only to separate encoders. Auto uses ComfyUI's default `stable_diffusion` loader mode for weight detection. The diffusion model option uses Swarm's own loader.
-- **Use Images For Suggestions** (off by default): With a vision-capable model such as Qwen3-VL, use images for both suggestions and manual edits. Each request sends attached prompt images in order, then the enabled **Init Image** (the current image editor canvas when active) and **Video End Image**. Audio, video clips and masks are not included. Without images, predictions remain text-only.
+- **Use Images (Edits & Suggestions)** (off by default): With a vision-capable model such as Qwen3-VL, use images for both suggestions and manual edits. Each request sends attached prompt images in order, then the enabled **Init Image** (the current image editor canvas when active) and **Video End Image**. Audio, video clips and masks are not included. Without images, predictions remain text-only.
 - **Suggestions System Prompt:** choose **Default** for the original continuation instructions, a saved prompt, or **None** to use the model's own template without a system message. Prompt Edit still supplies task instructions for middle insertions and image guidance.
 - **Edit System Prompt:** a separate system prompt for **Edit prompt** and **Edit Selection**. **Default** treats requested edits as authoritative, updates affected scenes fully and leaves unaffected scenes unchanged. Choose a custom editing prompt or **None** to omit the system message. This selection and its saved prompt library are independent of **Suggestions System Prompt**.
 - **Additional Instructions:** optional multiline guidance for continuations and insertions. For example, `Focus on lighting and camera details. Avoid introducing new subjects.` It supplements the selected system prompt, or goes before the prompt text when **None** is selected. SwarmUI remembers this field separately from saved system prompts and prediction presets. Clear it to remove the extra guidance.
 - **Temperature** 0.45, **Top K** 40, **Top P** 0.90, **Min P** 0.05, **Repetition Penalty** 1.05.
-- **Max Tokens:** 24 output tokens. **Thinking** is off; reasoning can consume the output budget.
-- **Typing Delay:** 500 ms after the last edit or cursor move, before inference time.
+- **Thinking** is off by default. Reasoning can consume part of the output budget for both edits and suggestions.
+- **Max Tokens (Suggestions Only):** up to 24 tokens per inline suggestion by default. A token may be only part of a word.
+- **Typing Delay (ms, Suggestions Only):** by default, wait 500 ms after the last edit or cursor move before requesting a suggestion.
 
 ### Managing system prompts
 
@@ -66,7 +72,7 @@ Prompts are stored per SwarmUI user. Editing requires the **[Prompt Edit] Edit S
 
 **Instruction-driven edits:** Swarm separates the positive prompt into plain text and protected tags before sending text to the model. Selection edits send only the selected text. Both accept up to 8192 characters of edit instructions. They reuse the selected model, sampling settings and optional image context, but use **Edit System Prompt** instead of **Suggestions System Prompt** and **Additional Instructions**. Task guidance requests a complete replacement for the submitted text, including when **None** is selected. The output budget is 8192 tokens per pass rather than the short suggestion **Max Tokens** setting. Review the result carefully: a model can miss an instruction or produce an incomplete rewrite. Results above 8192 characters or with changed, missing or reordered prompt tags are rejected. Changing the original prompt, edit instructions, shared settings or enabled image context discards pending edits and previews. Moving the cursor, changing focus or adjusting Suggestions does not. One-off edit instructions and previews stay only in the current page and are not saved as parameters; the edit system prompt selection and library are saved.
 
-**Image context:** Enable **Use Images For Suggestions** only if you trust the configured backend with your images, including for automatic suggestions. Requires `SwarmLoadImageB64`. Up to 50 still images total are supported; `TextGenerateV2` receives individual images, while legacy `TextGenerate` uses `ImageBatch` for multiple images. Swarm's **Text Encoded Image** sizing applies, with **None** treated as **Automatic**. Images may increase latency and VRAM use.
+**Image context:** Enable **Use Images (Edits & Suggestions)** only if you trust the configured backend with your images, including for automatic suggestions. Requires `SwarmLoadImageB64`. Up to 50 still images total are supported; `TextGenerateV2` receives individual images, while legacy `TextGenerate` uses `ImageBatch` for multiple images. Swarm's **Text Encoded Image** sizing applies, with **None** treated as **Automatic**. Images may increase latency and VRAM use.
 
 Settings follow Swarm's normal parameter memory and are hidden from generation metadata. Only accepted text becomes part of the prompt. ComfyUI manages VRAM; loading a different encoder may still evict other models. One prediction or instruction-driven edit runs at a time per page. A suggestion failure turns off Suggestions and logs the reason to the browser console. Re-enable Suggestions to retry. Instruction-driven edit failures display an error without changing the prompt or disabling Suggestions.
 

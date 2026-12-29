@@ -75,6 +75,7 @@ class PromptEditor {
         this.suggestions.className = 'form-check-input';
         this.suggestions.setAttribute('role', 'switch');
         this.suggestions.setAttribute('aria-label', 'Enable suggestions');
+        this.suggestions.title = 'Show inline completions as you type. Turning this off does not disable manual edits.';
         this.suggestions.checked = getCookie('group_toggle_promptpredict') == 'yes';
         this.suggestions.addEventListener('change', () => {
             setCookie('group_toggle_promptpredict', this.suggestions.checked ? 'yes' : 'no', getParamMemoryDays());
@@ -160,50 +161,79 @@ class PromptEditor {
         if (!panel.querySelector('.pp-section')) {
             let displayNames = {
                 ppsystemprompt: 'Suggestions System Prompt',
-                ppuseimages: 'Use Images For Suggestions'
+                ppadditionalinstructions: 'Additional Instructions (Suggestions Only)',
+                ppmaxtokens: 'Max Tokens (Suggestions Only)',
+                pptypingdelayms: 'Typing Delay (ms, Suggestions Only)',
+                ppuseimages: 'Use Images (Edits & Suggestions)'
             };
             let sections = [
-                ['Edit prompt', ['ppeditsystemprompt']],
-                ['Parameters', ['ppmodel', 'ppencodertype', 'ppuseimages', 'ppthinking', 'pppreset',
-                    'ppmaxtokens', 'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty']],
-                ['Suggestions', ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms']]
+                ['Edit prompt', 'Describe a change to the positive prompt, or leave the prompt empty to create one from instructions.',
+                    ['ppeditsystemprompt']],
+                ['Parameters', 'Global settings affect both edits and suggestions. Manual edits have a separate budget of 8192 tokens per pass.',
+                    ['ppmodel', 'ppencodertype', 'ppuseimages', 'ppthinking', 'pppreset',
+                        'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty'],
+                    ['ppmaxtokens', 'pptypingdelayms']],
+                ['Suggestions', 'Enable inline completions as you type. Press Tab to accept or Escape to dismiss. These instructions do not affect manual edits.',
+                    ['ppsystemprompt', 'ppadditionalinstructions']]
             ];
-            for (let [title, ids] of sections) {
+            for (let [title, help, ids, suggestionIds] of sections) {
                 let section = document.createElement('section');
                 section.className = 'pp-section';
                 let heading = document.createElement('h6');
-                heading.textContent = title;
+                heading.textContent = translate(title);
                 if (title == 'Suggestions') {
                     let toggle = createSpan(null, 'form-check form-switch');
                     toggle.append(this.suggestions);
                     heading.append(toggle);
                 }
-                section.append(heading);
-                for (let id of ids) {
-                    let control = panel.querySelector(`#input_${id}`);
-                    let box = control?.closest('.auto-input');
-                    if (box) {
-                        let label = box.querySelector('.auto-input-name .translate');
-                        let registered = label?.dataset.pretranslated || control.dataset.name;
-                        let name = displayNames[id] || registered?.replace(/^\[PP\] /, '');
-                        if (name) {
-                            control.dataset.name = name;
-                            for (let target of [label, panel.querySelector(`#popover_input_${id} b`)]) {
-                                if (target) {
-                                    target.dataset.pretranslated = name;
-                                    target.textContent = translate(name);
-                                }
-                            }
-                        }
-                        box.dataset.visible_controlled = 'true';
-                        box.style.display = '';
-                        section.append(box);
-                    }
+                let description = document.createElement('small');
+                description.textContent = translate(help);
+                section.append(heading, description);
+                if (suggestionIds) {
+                    this.addParameterGroup(panel, section, 'Global', ids, displayNames);
+                    this.addParameterGroup(panel, section, 'Suggestions Only', suggestionIds, displayNames);
+                }
+                else {
+                    this.addParameterControls(panel, section, ids, displayNames);
                 }
                 panel.append(section);
             }
         }
         this.buildEditControls(panel.querySelector('.pp-section'));
+    }
+
+    addParameterGroup(panel, section, title, ids, displayNames) {
+        let group = document.createElement('fieldset');
+        let legend = document.createElement('legend');
+        legend.textContent = translate(title);
+        group.append(legend);
+        this.addParameterControls(panel, group, ids, displayNames);
+        section.append(group);
+    }
+
+    addParameterControls(panel, container, ids, displayNames) {
+        for (let id of ids) {
+            let control = panel.querySelector(`#input_${id}`);
+            let box = control?.closest('.auto-input');
+            if (!box) {
+                continue;
+            }
+            let label = box.querySelector('.auto-input-name .translate');
+            let registered = label?.dataset.pretranslated || control.dataset.name;
+            let name = displayNames[id] || registered?.replace(/^\[PP\] /, '');
+            if (name) {
+                control.dataset.name = name;
+                for (let target of [label, panel.querySelector(`#popover_input_${id} b`)]) {
+                    if (target) {
+                        target.dataset.pretranslated = name;
+                        target.textContent = translate(name);
+                    }
+                }
+            }
+            box.dataset.visible_controlled = 'true';
+            box.style.display = '';
+            container.append(box);
+        }
     }
 
     buildEditControls(section) {
@@ -223,7 +253,9 @@ class PromptEditor {
                 <label title="Also edit each nonempty Swarm section independently, with one extra model pass per section.">
                     <input type="checkbox" id="pp_edit_sub_prompts" autocomplete="off"> Process Sub-Prompts
                 </label>
-                <label><input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits</label>
+                <label title="Replace the positive prompt without reviewing the result. Edit Selection always requires review.">
+                    <input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits
+                </label>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
                     <button type="button" class="basic-button" id="pp_edit_discard" hidden>Cancel</button>

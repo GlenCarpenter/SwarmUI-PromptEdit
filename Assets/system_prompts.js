@@ -123,7 +123,8 @@ class PromptLibraryEditor {
                             <input class="auto-text" placeholder="Name" aria-label="Name" autocomplete="off">
                         </div>
                         ${this.presets ? `
-                            <label>Max Tokens <input class="auto-text" name="ppmaxtokens" type="number" min="1" max="512" required></label>
+                            <p>Temperature and Top P affect edits and suggestions. Max Tokens limits only inline suggestions.</p>
+                            <label>Max Tokens (Suggestions Only) <input class="auto-text" name="ppmaxtokens" type="number" min="1" max="512" required></label>
                             <label>Temperature <input class="auto-text" name="pptemperature" type="number" min="0.01" max="2" step="0.01" required></label>
                             <label>Top P <input class="auto-text" name="pptopp" type="number" min="0" max="1" step="0.01" required></label>`
                             : '<textarea class="auto-text auto-text-block" aria-label="System prompt" placeholder="System prompt..." maxlength="8192"></textarea>'}
