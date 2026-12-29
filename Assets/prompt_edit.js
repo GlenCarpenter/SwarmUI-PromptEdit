@@ -141,6 +141,7 @@ class PromptEditHistory {
             this.update();
         }
         editor.editStatus.textContent = direction < 0 ? 'Prompt change undone.' : 'Prompt change redone.';
+        editor.updateEditControls();
     }
 
     update() {
@@ -189,9 +190,7 @@ class PromptEditor {
         this.suggestions.setAttribute('role', 'switch');
         this.suggestions.setAttribute('aria-label', 'Enable suggestions');
         this.suggestions.title = 'Show inline completions as you type. Turning this off does not disable manual edits.';
-        this.suggestions.checked = getCookie('group_toggle_promptpredict') == 'yes';
         this.suggestions.addEventListener('change', () => {
-            setCookie('group_toggle_promptpredict', this.suggestions.checked ? 'yes' : 'no', getParamMemoryDays());
             this.clear();
             this.syncGeneration();
         });
@@ -216,7 +215,7 @@ class PromptEditor {
                 return;
             }
             this.history.record(e.inputType);
-            this.segmentation.update();
+            this.updateEditControls();
             if (this.promptEdit && this.promptEdit.original != this.box.value) {
                 this.discardPromptEdit('Prompt edit discarded because the original prompt changed.');
             }
@@ -274,43 +273,120 @@ class PromptEditor {
         if (!panel) {
             return;
         }
-        this.settings = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptedit');
-        document.getElementById('input_ppadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
+        let params = gen_param_types.filter(p => (p.original_group || p.group)?.id == 'promptedit');
+        this.migrateParameterMemory(params);
+        this.editSystemPrompt = getRequiredElementById('input_ppeditsystemprompt');
+        this.layoutTab(panel);
+        this.bindCardParameters(params);
+        document.getElementById('input_ppsuggestionsadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
         for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
-            let suggestionOnly = ['ppsystemprompt', 'ppadditionalinstructions', 'pptypingdelayms', 'ppmaxtokens', 'ppuseimages'].includes(id);
+            let suggestionOnly = ['ppsuggestionspreset', 'ppsuggestionssystemprompt', 'ppsuggestionsadditionalinstructions', 'ppsuggestionstypingdelayms', 'ppsuggestionsmaxtokens', 'ppsuggestionsuseimages'].includes(id);
             document.getElementById(`input_${id}`)?.addEventListener('change', suggestionOnly ? this.onSuggestionChange : this.onSettingChange);
             document.getElementById(`input_${id}_toggle`)?.addEventListener('change', this.onSettingChange);
         }
-        this.useImages = document.getElementById('input_ppuseimages');
-        this.editSystemPrompt = getRequiredElementById('input_ppeditsystemprompt');
+        this.useImages = document.getElementById('input_ppsuggestionsuseimages');
         for (let id of ['alt_prompt_image_area', 'input_initimage', 'input_videoendimage']) {
             let element = document.getElementById(id);
             if (element) {
                 this.imageObserver.observe(element, { childList: true, subtree: true, attributeFilter: ['data-filedata'] });
             }
         }
-        this.layoutTab(panel);
         this.syncGeneration();
+    }
+
+    migrateParameterMemory(params) {
+        let oldSwitches = {
+            ppenablesuggestions: 'group_toggle_promptpredict',
+            ppeditprocesssubprompts: 'pp_edit_sub_prompts',
+            ppautomaticallyapplyedits: 'pp_edit_auto_apply',
+            ppsegmentationprocesssubprompts: 'pp_segment_subprompts',
+            ppresegmentafterquickdelete: 'pp_resegment_after_delete'
+        };
+        for (let param of params) {
+            let oldKey = oldSwitches[param.id];
+            if (param.id.startsWith('ppsuggestions')) {
+                oldKey = `lastparam_input_${param.id.replace('ppsuggestions', 'pp')}`;
+            }
+            if (!oldKey) {
+                continue;
+            }
+            let value = getCookie(oldKey);
+            if (!value) {
+                continue;
+            }
+            let input = getRequiredElementById(`input_${param.id}`);
+            if (!getCookie(`lastparam_${input.id}`)) {
+                if (input.type == 'checkbox') {
+                    input.checked = value == 'yes' || value == 'true';
+                }
+                else if (!input.options || [...input.options].some(option => option.value == value)) {
+                    input.value = value;
+                }
+                triggerChangeFor(input);
+            }
+            deleteCookie(oldKey);
+        }
+    }
+
+    bindCardParameters(params) {
+        // Keep Swarm's inputs in their generated wrappers for preset capture, reset and parameter memory.
+        this.cardBindings?.abort();
+        this.cardBindings = new AbortController();
+        let options = { signal: this.cardBindings.signal };
+        let cards = new Map([
+            ['ppenablesuggestions', this.suggestions],
+            ['ppeditinstructions', this.editInstruction],
+            ['ppeditprocesssubprompts', this.editSubPrompts],
+            ['ppautomaticallyapplyedits', this.editAutoApply],
+            ['ppsegmentationprocesssubprompts', this.segmentation.include],
+            ['ppresegmentafterquickdelete', this.segmentation.resegmentAfterDelete],
+            ['ppsegmentationsystemprompt', this.segmentation.instructions],
+            ['ppeditselectioninstructions', null],
+            ['ppeditsegmentsinstructions', null]
+        ]);
+        // Do not include unrelated drafts or dialog instructions in prediction requests.
+        this.settings = params.filter(param => !cards.has(param.id));
+        for (let [id, field] of cards) {
+            let native = getRequiredElementById(`input_${id}`);
+            native.closest('.auto-input').hidden = true;
+            if (!field) {
+                continue;
+            }
+            let property = field.type == 'checkbox' ? 'checked' : 'value';
+            if (field === this.segmentation.instructions) {
+                field.defaultValue = params.find(param => param.id == id).default;
+            }
+            field[property] = native[property];
+            let sync = (from, to) => {
+                if (from[property] !== to[property]) {
+                    to[property] = from[property];
+                    triggerChangeFor(to);
+                }
+            };
+            field.addEventListener('input', () => sync(field, native), options);
+            field.addEventListener('change', () => sync(field, native), options);
+            native.addEventListener('change', () => sync(native, field), options);
+        }
     }
 
     layoutTab(panel) {
         if (!panel.querySelector('.pp-section')) {
             let displayNames = {
-                ppsystemprompt: 'Suggestions System Prompt',
-                ppadditionalinstructions: 'Additional Instructions (Suggestions Only)',
-                ppmaxtokens: 'Max Tokens (Suggestions Only)',
-                pptypingdelayms: 'Typing Delay (ms, Suggestions Only)',
-                ppuseimages: 'Use Images (Suggestions Only)'
+                ppsuggestionspreset: 'Suggestion Preset',
+                ppsuggestionssystemprompt: 'Suggestions System Prompt',
+                ppsuggestionsadditionalinstructions: 'Additional Instructions',
+                ppsuggestionsmaxtokens: 'Max Tokens',
+                ppsuggestionstypingdelayms: 'Typing Delay (ms)',
+                ppsuggestionsuseimages: 'Use Images'
             };
             let sections = [
                 ['Edit prompt', 'Describe a change to the positive prompt, or leave the prompt empty to create one from instructions.',
                     ['ppeditsystemprompt']],
                 ['Suggestions', 'Enable inline completions as you type. Press Tab to accept or Escape to dismiss. These settings do not affect manual edits.',
-                    ['ppsystemprompt', 'ppadditionalinstructions', 'ppuseimages', 'ppmaxtokens', 'pptypingdelayms']],
+                    ['ppsuggestionspreset', 'ppsuggestionssystemprompt', 'ppsuggestionsadditionalinstructions', 'ppsuggestionsuseimages', 'ppsuggestionsmaxtokens', 'ppsuggestionstypingdelayms']],
                 ['Parameters', 'Global settings affect edits, suggestions and segmentation. Manual edits have a separate budget of 8192 tokens per pass.',
-                    ['ppmodel', 'ppencodertype', 'ppthinking', 'pppreset',
-                        'pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty']]
+                    ['ppmodel', 'ppencodertype', 'ppthinking']]
             ];
             for (let [title, help, ids] of sections) {
                 let section = document.createElement('section');
@@ -318,6 +394,7 @@ class PromptEditor {
                 let heading = document.createElement('h6');
                 heading.textContent = translate(title);
                 if (title == 'Suggestions') {
+                    panel.append(this.segmentation.card);
                     let toggle = createSpan(null, 'form-check form-switch');
                     toggle.append(this.suggestions);
                     heading.append(toggle);
@@ -327,7 +404,12 @@ class PromptEditor {
                 section.append(heading, description);
                 this.addParameterControls(panel, section, ids, displayNames);
                 if (title == 'Parameters') {
-                    panel.append(this.segmentation.card);
+                    let advanced = document.createElement('details');
+                    advanced.innerHTML = '<summary>Advanced Settings</summary>';
+                    let controls = createDiv(null, 'pp-sampling');
+                    this.addParameterControls(panel, controls, ['pptemperature', 'pptopk', 'pptopp', 'ppminp', 'pprepetitionpenalty'], displayNames);
+                    advanced.append(controls);
+                    section.append(advanced);
                 }
                 panel.append(section);
             }
@@ -372,11 +454,11 @@ class PromptEditor {
                 <label title="Also edit each nonempty Swarm section independently, with one extra model pass per section.">
                     <input type="checkbox" id="pp_edit_sub_prompts" autocomplete="off"> Process Sub-Prompts
                 </label>
-                <label title="Replace the positive prompt without reviewing the result. Edit Selection always requires review.">
+                <label title="Skip review for whole-prompt edits. Edit Selection and Edit Segments still require review. Quick Delete always applies immediately.">
                     <input type="checkbox" id="pp_edit_auto_apply" autocomplete="off"> Automatically apply edits
                 </label>
                 <div class="pp-prompt-toolbar">
-                    <button type="button" class="basic-button" id="pp_edit_submit">Submit</button>
+                    <button type="button" class="basic-button" id="pp_edit_submit">Edit Prompt</button>
                     <button type="button" class="basic-button" id="pp_edit_discard" hidden>Cancel</button>
                     <button type="button" class="basic-button" id="pp_undo" title="Undo a positive prompt change (Ctrl/Cmd+Z)">Undo</button>
                     <button type="button" class="basic-button" id="pp_redo" title="Redo a positive prompt change (Ctrl/Cmd+Shift+Z or Ctrl+Y)">Redo</button>
@@ -544,8 +626,13 @@ class PromptEditor {
         let { completion, selection, quickDelete } = this.promptEdit;
         this.discardPromptEdit('Edited prompt applied.');
         this.replacePrompt(completion, selection?.start ?? 0, selection?.end ?? this.box.value.length, selection);
-        if (quickDelete && this.segmentation.resegmentAfterDelete.checked && this.box.value.trim()) {
-            this.segmentation.start();
+        if (quickDelete) {
+            if (this.segmentation.resegmentAfterDelete.checked && this.box.value.trim()) {
+                this.segmentation.start(true);
+            }
+            else {
+                this.segmentation.status.textContent = 'Quick Delete applied. Use Undo to restore the phrase.';
+            }
         }
     }
 
@@ -571,6 +658,11 @@ class PromptEditor {
         }
         this.editAutoApply.disabled = !!this.promptEdit;
         this.editSubPrompts.disabled = !!this.promptEdit || this.describingImage;
+        let action = this.describingImage ? 'Describe Image' : this.box.value.trim() ? 'Edit Prompt' : 'Generate Prompt';
+        if (this.editSubmit.textContent !== action) {
+            this.editSubmit.textContent = action;
+        }
+        this.editStatus.classList.toggle('pp-busy', !!(this.promptEdit?.pending || this.promptEdit?.running));
         let ready = this.describingImage ? this.reference.image : this.editInstruction.value.trim();
         this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
@@ -581,6 +673,9 @@ class PromptEditor {
 
     discardPromptEdit(message) {
         if (this.promptEdit) {
+            if (this.promptEdit.quickDelete) {
+                this.segmentation.status.textContent = message;
+            }
             this.promptEdit = null;
             this.review.close();
             this.editStatus.textContent = message;
@@ -622,7 +717,7 @@ class PromptEditor {
         }
         edit.pending = true;
         edit.completion = null;
-        this.review.render(edit, 'Generating changes...');
+        this.review.render(edit, edit.segments ? 'Rewriting segments...' : edit.selection ? 'Editing selection...' : 'Regenerating prompt...');
         this.request();
     }
 
@@ -667,7 +762,7 @@ class PromptEditor {
             return;
         }
         let image = edit.segments ? null : (edit.selection ? this.review.reference : this.reference).image;
-        input.ppuseimages = !!image;
+        input.ppsuggestionsuseimages = !!image;
         if (image) {
             input.promptimages = [image.data];
         }
@@ -679,7 +774,12 @@ class PromptEditor {
         edit.pending = false;
         edit.running = true;
         this.busy = true;
-        this.editStatus.textContent = describing ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
+        this.editStatus.textContent = edit.quickDelete ? 'Removing phrase and smoothing the section...'
+            : edit.segments ? 'Rewriting segments...' : edit.selection ? 'Editing selection...'
+            : describing ? 'Describing image...' : edit.original.trim() ? 'Editing prompt...' : 'Creating prompt...';
+        if (edit.quickDelete) {
+            this.segmentation.status.textContent = this.editStatus.textContent;
+        }
         let context = edit.selection || (describing && !edit.original.includes('<')) ? '' : edit.original;
         if (edit.segments) {
             input.editsegments = edit.segments;
@@ -837,7 +937,7 @@ class PromptEditor {
         this.timer = setTimeout(() => {
             this.pending = true;
             this.request();
-        }, Number(getRequiredElementById('input_pptypingdelayms').value));
+        }, Number(getRequiredElementById('input_ppsuggestionstypingdelayms').value));
     }
 
     showPreview(label, disabled = false) {
@@ -944,7 +1044,7 @@ class PromptEditor {
         if (!input) {
             return;
         }
-        if (input.ppuseimages === true) {
+        if (input.ppsuggestionsuseimages === true) {
             this.addImageContext(input);
         }
         input.context = context;

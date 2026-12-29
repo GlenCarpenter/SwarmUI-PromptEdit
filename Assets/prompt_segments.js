@@ -49,14 +49,9 @@ class PromptSegmentation {
             label.textContent = translate(name);
             this.key.append(label);
         }
-        let defaultPrompt = 'Split this image prompt into meaningful phrases that can be edited independently. '
-            + 'Keep modifiers with their subjects. Separate physical appearance, clothing, actions and surroundings. '
-            + 'Classify camera angle and framing as Composition, artistic medium as Style and props as Objects. '
-            + `Use only these categories: ${[...this.categories.keys()].join(', ')}. Skip punctuation and connectors between phrases.`;
-        this.instructions.value = defaultPrompt;
         this.card.querySelector('details button').onclick = () => {
-            this.instructions.value = defaultPrompt;
-            this.clear();
+            this.instructions.value = this.instructions.defaultValue;
+            triggerChangeFor(this.instructions);
         };
         this.instructions.oninput = this.include.onchange = () => this.clear();
         this.run.onclick = () => this.start();
@@ -110,6 +105,7 @@ class PromptSegmentation {
         }
         let { start, end, category } = range;
         this.editor.clear();
+        this.status.textContent = 'Quick Delete queued...';
         this.editor.promptEdit = {
             original: this.original, pending: true, quickDelete: true,
             segments: [{ start, end, category, removed: true }],
@@ -150,6 +146,7 @@ class PromptSegmentation {
             return;
         }
         this.run.disabled = !!this.job || !!this.editor.promptEdit || num_waiting_gens > 0;
+        this.status.classList.toggle('pp-busy', !!this.job || !!this.editor.promptEdit?.quickDelete);
         this.edit.disabled = this.run.disabled || !this.ranges.length;
         for (let { trash } of this.ranges) {
             if (trash.disabled !== this.edit.disabled) {
@@ -159,7 +156,7 @@ class PromptSegmentation {
         this.clearButton.disabled = !this.job && !this.ranges.length;
     }
 
-    start() {
+    start(afterDelete = false) {
         let text = this.editor.box.value;
         let instructions = this.instructions.value.trim();
         if (!text.trim() || text.length > 8192 || !instructions) {
@@ -167,6 +164,7 @@ class PromptSegmentation {
             return;
         }
         this.editor.clear();
+        this.afterDelete = afterDelete;
         this.clear('Waiting for the current request...');
         this.original = text;
         this.job = { context: text, segmentationPrompt: instructions, processSubPrompts: this.include.checked };
@@ -182,7 +180,7 @@ class PromptSegmentation {
             return;
         }
         editor.busy = true;
-        this.status.textContent = 'Segmenting prompt...';
+        this.status.textContent = this.afterDelete ? 'Re-segmenting after Quick Delete...' : 'Segmenting prompt...';
         let finish = (data, error) => {
             editor.busy = false;
             editor.syncGeneration();
@@ -197,7 +195,7 @@ class PromptSegmentation {
             }
             editor.request();
         };
-        genericRequest('PromptPredictComplete', { ...input, ppuseimages: false, ...job },
+        genericRequest('PromptPredictComplete', { ...input, ppsuggestionsuseimages: false, ...job },
             data => finish(data), 0, error => finish(null, error));
     }
 
@@ -229,6 +227,7 @@ class PromptSegmentation {
             button.textContent = `${translate(category)}: ${text}`;
             button.title = button.textContent;
             let trash = PromptSegmentation.deleteButton('Quick delete: remove this phrase and apply an AI cleanup of this section without review', button.title);
+            trash.append(translate('Quick Delete'));
             let range = { start, end, category, mark, trash };
             this.ranges.push(range);
             button.onclick = () => this.open(range);

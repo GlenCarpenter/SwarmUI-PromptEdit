@@ -47,7 +47,7 @@ public class PromptEditExtension : Extension
     private static readonly PermInfo EditPrompts = Permissions.Register(new("prompt_predict_edit_system_prompts",
         "[Prompt Edit] Edit System Prompts", "Manage your own Prompt Edit system prompts.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly PermInfo EditPresets = Permissions.Register(new("prompt_predict_edit_presets",
-        "[Prompt Edit] Edit Presets", "Manage your own Prompt Edit sampling presets.", PermissionDefault.USER, Permissions.GroupUser));
+        "[Prompt Edit] Edit Presets", "Manage your own suggestion presets.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly object LibraryWriteLock = new();
 
     /// <summary>Prediction controls, separate from optional image inputs.</summary>
@@ -94,7 +94,7 @@ public class PromptEditExtension : Extension
             }
         });
         // Swarm auto-enables toggleable groups on field focus. Suggestions have their own switch instead.
-        T2IParamGroup group = new("Prompt Edit", CanShrink: false);
+        T2IParamGroup group = new("Prompt Edit", Open: false);
         T2IRegisteredParam<T> Register<T>(T2IParamType type)
         {
             T2IRegisteredParam<T> param = T2IParamTypes.Register<T>(type with
@@ -111,19 +111,33 @@ public class PromptEditExtension : Extension
         encoderType = Register<string>(new("[PP] Encoder Type",
             "Only used for a separate encoder. Leave Auto for weight detection, or choose the loader type required by your encoder.",
             "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
-        useImages = Register<bool>(new("[PP] Use Images",
-            "Send attached prompt images, Init Image and Video End Image with inline suggestions only. Requires a vision-capable model. Manual edits use only their reference dropzone.", "false"));
-        systemPrompt = Register<string>(new("[PP] System Prompt", "Sets the style of inline suggestions only. Choose None to omit the system message, or Edit to manage saved suggestion prompts.",
-            "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
-            ValidateValues: false));
         editSystemPrompt = Register<string>(new("[PP] Edit System Prompt", "Guides manual edits and selection rewrites. Choose Image-to-Text to describe a reference image instead of rewriting the positive prompt. Does not affect suggestions.",
             "Default", GetValues: session => ["None", .. PromptsFor(session?.User, editing: true).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
             ValidateValues: false));
-        additionalInstructions = Register<string>(new("[PP] Additional Instructions",
+        Register<string>(new("[PP] Edit Instructions", "Instructions for editing or creating the positive prompt.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
+        Register<bool>(new("[PP] Edit Process Sub-Prompts", "Apply edit instructions independently to each Swarm section.", "false"));
+        Register<bool>(new("[PP] Automatically Apply Edits", "Apply whole-prompt edits without review.", "false"));
+        Register<string>(new("[PP] Edit Selection Instructions", "Last instructions used in the Edit Selection dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
+        Register<string>(new("[PP] Edit Segments Instructions", "Last instructions used in the Edit Segments dialog.", "", IgnoreIf: "", ViewType: ParamViewType.BIG));
+        Register<bool>(new("[PP] Segmentation Process Sub-Prompts", "Include Swarm sub-prompts when highlighting phrases.", "false"));
+        Register<bool>(new("[PP] Re-segment After Quick Delete", "Refresh highlights after Quick Delete with an extra model pass.", "false"));
+        Register<string>(new("[PP] Segmentation System Prompt", "Instructions for grouping and categorizing highlighted phrases.",
+            "Split this image prompt into meaningful phrases that can be edited independently. "
+            + "Keep modifiers with their subjects. Separate physical appearance, clothing, actions and surroundings. "
+            + "Classify camera angle and framing as Composition, artistic medium as Style and props as Objects. "
+            + "Use only these categories: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Other. Skip punctuation and connectors between phrases.",
+            ViewType: ParamViewType.BIG));
+        Register<bool>(new("[PP] Enable Suggestions", "Show inline completions as you type in the positive prompt.", "false"));
+        useImages = Register<bool>(new("[PP] Suggestions Use Images",
+            "Send attached prompt images, Init Image and Video End Image with inline suggestions only. Requires a vision-capable model. Manual edits use only their reference dropzone.", "false"));
+        systemPrompt = Register<string>(new("[PP] Suggestions System Prompt", "Sets the style of inline suggestions only. Choose None to omit the system message, or Edit to manage saved suggestion prompts.",
+            "Default", GetValues: session => ["None", .. PromptsFor(session?.User).Properties().Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)],
+            ValidateValues: false));
+        preset = Register<string>(new("[PP] Suggestions Preset", "Overrides Temperature and Top P for suggestions only and sets Max Tokens. Choose Custom to use global sampling. Short, Medium and Long add editable length guidance.",
+            "Medium", GetValues: session => [.. PresetsFor(session?.User).Properties().Select(p => p.Name), "Custom"], ValidateValues: false));
+        additionalInstructions = Register<string>(new("[PP] Suggestions Additional Instructions",
             "Add guidance for inline suggestions, such as 'Focus on lighting'. This supplements the suggestion system prompt without changing the saved version.",
             "", IgnoreIf: "", ViewType: ParamViewType.BIG));
-        preset = Register<string>(new("[PP] Preset", "Sets Temperature and Top P for edits and suggestions, plus Max Tokens for suggestions only. Short, Medium and Long also add editable length guidance to suggestion instructions.",
-            "Medium", GetValues: session => [.. PresetsFor(session?.User).Properties().Select(p => p.Name), "Custom"], ValidateValues: false));
         temperature = Register<double>(new("[PP] Temperature", "Lower values favor predictable wording. Raise this for more varied phrasing.",
             "0.45", Min: 0.01, Max: 2, Step: 0.01));
         topK = Register<int>(new("[PP] Top K", "Limits each choice to the K most likely tokens. Lower values narrow the choices. Set to 0 to disable this filter.",
@@ -134,9 +148,9 @@ public class PromptEditExtension : Extension
             "0.05", Min: 0, Max: 1, Step: 0.01));
         repetitionPenalty = Register<double>(new("[PP] Repetition Penalty", "Values above 1 discourage repeated wording. Too high can suppress intentional repeats such as names. Use 1 for no penalty.",
             "1.05", Min: 0.01, Max: 5, Step: 0.01));
-        maxTokens = Register<int>(new("[PP] Max Tokens", "Maximum output per inline suggestion, not a word count or target length. A token can be part of a word. Manual edits use a separate 8192-token budget per pass.",
+        maxTokens = Register<int>(new("[PP] Suggestions Max Tokens", "Maximum output per inline suggestion, not a word count or target length. A token can be part of a word. Manual edits use a separate 8192-token budget per pass.",
             "24", Min: 1, Max: 512));
-        Register<int>(new("[PP] Typing Delay (ms)", "How long to wait after typing or moving the cursor before requesting an inline suggestion. Increase this to send fewer requests while typing.",
+        Register<int>(new("[PP] Suggestions Typing Delay (ms)", "How long to wait after typing or moving the cursor before requesting an inline suggestion. Increase this to send fewer requests while typing.",
             "500", Min: 100, Max: 5000));
         thinking = Register<bool>(new("[PP] Thinking", "Lets supported models reason before answering. This can slow responses and use up the output budget, especially for short suggestions.", "false"));
     }
@@ -386,7 +400,7 @@ public class PromptEditExtension : Extension
     [API.APIDescription("Creates, edits or segments a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"segments\": [{\"start\":0,\"end\":5,\"category\":\"Style\"}], \"generation_active\": true or \"interrupted\": true")]
     public Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before an insertion or legacy rewrite, or the entire prompt including tags for a full edit. Leave empty for instruction-driven selection edits or prompt creation. The combined prompt limit is 8192 characters.")] string context,
-        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For segment edits, pass editsegments as ordered ranges with optional removed:true to exclude a phrase from model context.")] JObject raw,
+        [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With ppsuggestionsuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For segment edits, pass editsegments as ordered ranges with optional removed:true to exclude a phrase from model context.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
         [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses ppeditsystemprompt and an 8192-token budget.")] string editInstruction = "",
@@ -799,13 +813,14 @@ public class PromptEditExtension : Extension
                 return new() { ["error"] = "Select text without prompt tags." };
             }
             string presetName = input.Get(preset, "Custom");
-            if (presetName != "Custom")
+            if (!editing && !segmenting && presetName != "Custom")
             {
                 if (PresetsFor(session.User)[presetName] is not JObject values)
                 {
-                    return new() { ["error"] = "Select an existing Prompt Edit preset or Custom." };
+                    return new() { ["error"] = "Select an existing suggestion preset or Custom." };
                 }
-                input.Set(maxTokens, values.Value<int>(maxTokens.Type.ID));
+                // Suggestion libraries predate the scoped Swarm parameter names.
+                input.Set(maxTokens, values.Value<int>("ppmaxtokens"));
                 input.Set(temperature, values.Value<double>(temperature.Type.ID));
                 input.Set(topP, values.Value<double>(topP.Type.ID));
             }

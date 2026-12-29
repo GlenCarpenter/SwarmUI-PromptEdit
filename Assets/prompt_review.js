@@ -74,7 +74,7 @@ class PromptEditReview {
                 <h5 id="pp_review_title"></h5>
                 <label><span></span>
                     <textarea class="auto-text auto-text-block" rows="2" maxlength="8192"
-                        placeholder="Describe the change, then press Alt+Enter or Submit."></textarea>
+                        placeholder="Describe the change, then press Alt+Enter."></textarea>
                 </label>
                 <div id="pp_selection_reference" class="pp-reference" hidden></div>
                 <div class="pp-diff">
@@ -88,7 +88,7 @@ class PromptEditReview {
                 </section>
                 <div role="status" aria-live="polite"></div>
                 <div class="pp-prompt-toolbar">
-                    <button type="button" class="basic-button" id="pp_review_submit">Submit</button>
+                    <button type="button" class="basic-button" id="pp_review_submit">Edit Selection</button>
                     <button type="button" class="basic-button" id="pp_edit_apply">Accept</button>
                     <button type="button" class="basic-button" id="pp_review_cancel">Cancel</button>
                 </div>
@@ -129,7 +129,13 @@ class PromptEditReview {
             edit.completion = null;
             this.render(edit);
         };
-        this.instruction.oninput = invalidate;
+        this.instruction.oninput = () => {
+            if (this.instructionParam.value !== this.instruction.value) {
+                this.instructionParam.value = this.instruction.value;
+                triggerChangeFor(this.instructionParam);
+            }
+            invalidate();
+        };
         this.reference = editor.bindReferenceImage(dialog.querySelector('#pp_selection_reference'), invalidate);
         this.reference.container.title = 'Replacing or removing this reference affects only this selection, not the Edit prompt card.';
     }
@@ -147,7 +153,7 @@ class PromptEditReview {
             edit.completion = null;
             let neighbor = chip.nextElementSibling || chip.previousElementSibling;
             chip.remove();
-            this.render(edit, 'Phrase excluded. Submit to preview the rewrite.');
+            this.render(edit, 'Phrase excluded. Choose Rewrite Segments to preview the result.');
             neighbor?.querySelector('button').focus({ preventScroll: true });
         };
         chip.append(phrase, trash);
@@ -157,6 +163,10 @@ class PromptEditReview {
     render(edit, message = '') {
         let selection = edit.selection;
         let interactive = !!(selection || edit.segments);
+        if (interactive && !this.dialog.open) {
+            this.instructionParam = getRequiredElementById(selection ? 'input_ppeditselectioninstructions' : 'input_ppeditsegmentsinstructions');
+            this.instruction.value = this.instructionParam.value;
+        }
         let original = selection ? edit.original.slice(selection.start, selection.end) : edit.original;
         let ready = edit.completion != null;
         let busy = !!(edit.pending || edit.running);
@@ -167,11 +177,12 @@ class PromptEditReview {
             : 'How should this selection change?';
         this.instruction.placeholder = edit.segments
             ? 'Remove the background, or organize the prompt into Markdown headings by category.'
-            : 'Describe the change, then press Alt+Enter or Submit.';
+            : 'Describe the change, then press Alt+Enter.';
         this.instruction.disabled = busy;
         this.reference.container.hidden = !selection;
         this.reference.drop.disabled = this.reference.remove.disabled = busy;
-        this.submit.textContent = ready || !interactive ? 'Regenerate' : 'Submit';
+        this.submit.textContent = ready || !interactive ? 'Regenerate' : edit.segments ? 'Rewrite Segments' : 'Edit Selection';
+        this.status.classList.toggle('pp-busy', busy);
         this.submit.disabled = busy || (interactive && !this.instruction.value.trim() && !edit.segments?.some(s => s.removed)) || !!this.reference.reader;
         this.accept.hidden = this.result.hidden = !ready;
         this.status.textContent = ready && edit.completion === '' ? 'Accepting this change will clear the positive prompt.' : message;

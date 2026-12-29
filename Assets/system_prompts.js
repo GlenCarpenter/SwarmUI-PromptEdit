@@ -5,9 +5,8 @@ class PromptLibraryEditor {
         this.kind = kind;
         this.key = this.presets ? 'presets' : 'prompts';
         this.prefix = this.presets ? 'pp_preset' : editing ? 'pp_edit_prompt' : 'pp_prompt';
-        this.dropdownId = this.presets ? 'input_pppreset' : editing ? 'input_ppeditsystemprompt' : 'input_ppsystemprompt';
+        this.dropdownId = this.presets ? 'input_ppsuggestionspreset' : editing ? 'input_ppeditsystemprompt' : 'input_ppsuggestionssystemprompt';
         this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : editing ? ['Default', 'Image-to-Text'] : ['Default'];
-        this.fields = ['ppmaxtokens', 'pptemperature', 'pptopp'];
         postParamBuildSteps.push(() => this.attach());
     }
 
@@ -41,14 +40,14 @@ class PromptLibraryEditor {
     }
 
     bindPresets(dropdown) {
-        let controls = this.fields.map(id => getRequiredElementById(`input_${id}`));
-        let instructions = getRequiredElementById('input_ppadditionalinstructions');
+        let tokens = getRequiredElementById('input_ppsuggestionsmaxtokens');
+        let instructions = getRequiredElementById('input_ppsuggestionsadditionalinstructions');
         let lengths = new Map([
             ['Short', 'Use just a few descriptive words.'],
             ['Medium', 'Use one short descriptive phrase.'],
             ['Long', 'Use several connected descriptive phrases with specific visual details on one line.']
         ]);
-        let matches = values => controls.every((control, i) => Number(control.value) == values[this.fields[i]]);
+        let matches = values => Number(tokens.value) == values.ppmaxtokens;
         let apply = (initial = false) => {
             let values = this.entries?.[dropdown.value];
             if (lengths.has(dropdown.value) && (!initial || !instructions.value)) {
@@ -65,10 +64,8 @@ class PromptLibraryEditor {
             if (!values || dropdown.value == 'Custom' || matches(values)) {
                 return;
             }
-            for (let [i, control] of controls.entries()) {
-                control.value = values[this.fields[i]];
-            }
-            controls.forEach(control => triggerChangeFor(control));
+            tokens.value = values.ppmaxtokens;
+            triggerChangeFor(tokens);
         };
         dropdown.addEventListener('change', () => apply());
         let manual = () => {
@@ -77,18 +74,16 @@ class PromptLibraryEditor {
                 triggerChangeFor(dropdown);
             }
         };
-        for (let control of controls) {
-            control.addEventListener('input', manual);
-            control.addEventListener('change', manual);
-        }
+        tokens.addEventListener('input', manual);
+        tokens.addEventListener('change', manual);
         genericRequest('PromptPredictListPresets', {}, data => {
             if (!dropdown.isConnected) {
                 return;
             }
             this.entries = data.presets;
             // Preserve numeric settings remembered before the dropdown existed.
-            if (dropdown.value == 'Medium' && !getCookie('lastparam_input_pppreset')
-                && this.fields.some(id => getCookie(`lastparam_input_${id}`)) && !matches(this.entries.Medium)) {
+            if (dropdown.value == 'Medium' && !getCookie('lastparam_input_ppsuggestionspreset')
+                && getCookie('lastparam_input_ppsuggestionsmaxtokens') && !matches(this.entries.Medium)) {
                 dropdown.value = Object.keys(this.entries).find(name => matches(this.entries[name])) ?? 'Custom';
                 triggerChangeFor(dropdown);
             }
@@ -105,7 +100,7 @@ class PromptLibraryEditor {
     build() {
         this.modal = document.createElement('div');
         let id = this.prefix;
-        let title = this.presets ? 'Presets' : this.editing ? 'Edit System Prompts' : 'Suggestions System Prompts';
+        let title = this.presets ? 'Suggestion Presets' : this.editing ? 'Edit System Prompts' : 'Suggestions System Prompts';
         this.modal.id = `${id}_modal`;
         this.modal.className = this.presets ? 'modal' : 'modal pp-system-prompt-modal';
         this.modal.tabIndex = -1;
@@ -123,8 +118,8 @@ class PromptLibraryEditor {
                             <input class="auto-text" placeholder="Name" aria-label="Name" autocomplete="off">
                         </div>
                         ${this.presets ? `
-                            <p>Temperature and Top P affect edits and suggestions. Max Tokens limits only inline suggestions.</p>
-                            <label>Max Tokens (Suggestions Only) <input class="auto-text" name="ppmaxtokens" type="number" min="1" max="512" required></label>
+                            <p>These values apply only to suggestions. Choose Custom to use the global Temperature and Top P.</p>
+                            <label>Max Tokens <input class="auto-text" name="ppmaxtokens" type="number" min="1" max="512" required></label>
                             <label>Temperature <input class="auto-text" name="pptemperature" type="number" min="0.01" max="2" step="0.01" required></label>
                             <label>Top P <input class="auto-text" name="pptopp" type="number" min="0" max="1" step="0.01" required></label>`
                             : '<textarea class="auto-text auto-text-block" aria-label="System prompt" placeholder="System prompt..." maxlength="8192"></textarea>'}
@@ -219,7 +214,8 @@ class PromptLibraryEditor {
         this.save.textContent = readOnly ? 'Edit Copy' : 'Save';
         for (let input of this.inputs) {
             input.readOnly = readOnly;
-            let value = this.presets ? this.entries[name]?.[input.name] ?? getRequiredElementById(`input_${input.name}`).value : this.entries[name] ?? '';
+            let paramId = input.name == 'ppmaxtokens' ? 'ppsuggestionsmaxtokens' : input.name;
+            let value = this.presets ? this.entries[name]?.[input.name] ?? getRequiredElementById(`input_${paramId}`).value : this.entries[name] ?? '';
             input.value = value;
             input.defaultValue = input.value;
         }

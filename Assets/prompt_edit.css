@@ -159,6 +159,33 @@
 .pp-segment-delete:disabled {
     opacity: 0.5;
 }
+.pp-segment-row .pp-segment-delete {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.85em;
+    border-radius: 0.35rem;
+    background: rgba(190, 55, 55, 0.15);
+}
+.pp-busy::before {
+    content: "";
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    margin-right: 0.45em;
+    border: 0.15em solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    vertical-align: middle;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .pp-busy::before {
+        animation: pp-spin 0.8s linear infinite;
+    }
+}
+@keyframes pp-spin {
+    to { transform: rotate(360deg); }
+}
 .pp-segment-delete:hover:not(:disabled) {
     background-color: #a52a32;
     color: white;
@@ -212,7 +239,7 @@ button.prompt-predict-preview:disabled {
     border: 0;
     background: transparent;
 }
-#input_group_promptedit {
+#input_group_promptedit, #Prompt-Edit-Tab .auto-input[hidden] {
     display: none;
 }
 #Prompt-Edit-Tab #input_group_content_promptedit {
@@ -231,6 +258,15 @@ button.prompt-predict-preview:disabled {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
+}
+.pp-section summary {
+    cursor: pointer;
+}
+.pp-sampling {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    margin-top: 0.5rem;
 }
 .pp-section h6 {
     display: flex;

@@ -11,21 +11,30 @@
 <div class="input-group" id="auto-group-promptedit">
 <div id="input_group_promptedit" class="input-group-header">Prompt Edit</div>
 <div id="input_group_content_promptedit" class="input-group-content" style="display:none">
-<select id="input_pppreset"><option>Short</option><option selected>Medium</option><option>Long</option><option>Custom</option></select>
-<input id="input_ppmaxtokens" type="number" value="24">
+<select id="input_ppsuggestionspreset"><option>Short</option><option selected>Medium</option><option>Long</option><option>Custom</option></select>
+<input id="input_ppsuggestionsmaxtokens" type="number" value="24">
 <input id="input_pptemperature" type="number" step="0.01" value="0.45">
 <input id="input_pptopp" type="number" step="0.01" value="0.90">
-<input id="input_pptypingdelayms" value="10">
+<input id="input_ppsuggestionstypingdelayms" value="10">
 <select id="input_ppmodel"><option value="default">Same as the diffusion model</option><option value="test">test</option></select>
-<select id="input_ppsystemprompt"><option>None</option><option selected>Default</option></select>
+<select id="input_ppsuggestionssystemprompt"><option>None</option><option selected>Default</option></select>
 <select id="input_ppeditsystemprompt"><option>None</option><option selected>Default</option></select>
-<textarea id="input_ppadditionalinstructions"></textarea>
-<input id="input_ppuseimages" type="checkbox">
+<textarea id="input_ppsuggestionsadditionalinstructions"></textarea>
+<input id="input_ppsuggestionsuseimages" type="checkbox">
 <input id="input_ppthinking" type="checkbox">
 <input id="input_ppencodertype" value="Auto">
 <input id="input_pptopk" value="40">
 <input id="input_ppminp" value="0.05">
 <input id="input_pprepetitionpenalty" value="1.05">
+<input id="input_ppenablesuggestions" type="checkbox">
+<input id="input_ppeditprocesssubprompts" type="checkbox">
+<input id="input_ppautomaticallyapplyedits" type="checkbox">
+<input id="input_ppsegmentationprocesssubprompts" type="checkbox">
+<input id="input_ppresegmentafterquickdelete" type="checkbox" checked>
+<textarea id="input_ppeditinstructions"></textarea>
+<textarea id="input_ppeditselectioninstructions"></textarea>
+<textarea id="input_ppeditsegmentsinstructions"></textarea>
+<textarea id="input_ppsegmentationsystemprompt">Group by Character and Action.</textarea>
 </div>
 </div>
 <input id="input_model" value="base.safetensors">
@@ -66,7 +75,7 @@ function imageJobs(count) {
     num_waiting_gens = count;
     document.getElementById('num_jobs_span').textContent = count ? `${count} jobs` : '';
 }
-const gen_param_types = [...originalGroup.querySelectorAll('[id^=input_pp]')].map(control => ({ id: control.id.slice(6), group: { id: 'promptedit' } }));
+const gen_param_types = [...originalGroup.querySelectorAll('[id^=input_pp]')].map(control => ({ id: control.id.slice(6), default: control.defaultValue, group: { id: 'promptedit' } }));
 gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
 gen_param_types.push({ id: 'qwenmodel', type: 'model', subtype: 'Clip' }, { id: 'gemmamodel', type: 'model', subtype: 'Clip' });
 const isParamEnabled = param => !document.getElementById(`input_${param.id}`).disabled;
@@ -84,6 +93,7 @@ const translate = name => name;
 const cookies = new Map([['group_toggle_promptpredict', 'yes']]);
 const getCookie = key => cookies.get(key);
 const setCookie = (key, value) => cookies.set(key, value);
+const deleteCookie = key => cookies.delete(key);
 const getParamMemoryDays = () => 1;
 const genericRequest = (api, input, reply, depth, fail) => requests.push({ api, input, reply, fail });
 const permissions = { hasPermission: name => ['prompt_predict_edit_system_prompts', 'prompt_predict_edit_presets'].includes(name) };
@@ -93,7 +103,7 @@ const $ = element => ({ modal(action) {
     }
 } });
 const refreshParameterValues = (_, type, done) => {
-    for (const [prefix, id, extra] of [['pp_prompt', 'ppsystemprompt', 'None'], ['pp_edit_prompt', 'ppeditsystemprompt', 'None'], ['pp_preset', 'pppreset', 'Custom']]) {
+    for (const [prefix, id, extra] of [['pp_prompt', 'ppsuggestionssystemprompt', 'None'], ['pp_edit_prompt', 'ppeditsystemprompt', 'None'], ['pp_preset', 'ppsuggestionspreset', 'Custom']]) {
         const options = document.querySelector(`#${prefix}_modal select`)?.options;
         if (options) {
             const control = document.getElementById(`input_${id}`);
@@ -142,26 +152,41 @@ async function run() {
     const redo = document.getElementById('pp_redo');
     check(undo.disabled && redo.disabled, 'history starts empty');
     const parameters = tab.querySelector('#input_ppmodel').closest('.pp-section');
-    const [editCard, suggestionSettings, segmentationCard, parameterCard] = tab.querySelectorAll('.pp-section');
+    const [editCard, segmentationCard, suggestionSettings, parameterCard] = tab.querySelectorAll('.pp-section');
     check(editCard.contains(tab.querySelector('#pp_edit_panel')) && suggestionSettings.contains(group)
         && segmentationCard.id === 'pp_segmentation' && parameterCard === parameters,
-        'show Edit prompt, Suggestions, Prompt Segmentation and Parameters in order');
-    check(parameters.contains(tab.querySelector('#input_pptemperature')), 'keep shared controls in Parameters');
-    check(['ppuseimages', 'ppmaxtokens', 'pptypingdelayms'].every(id => suggestionSettings.querySelector(`#input_${id}`)?.closest('.auto-input').textContent.includes('Suggestions Only')),
-        'group and label suggestion settings inside Suggestions');
+        'show Edit prompt, Prompt Segmentation, Suggestions and Parameters in order');
+    const advanced = parameters.querySelector('details');
+    check(!advanced.open && advanced.querySelectorAll('[id^=input_pp]').length === 5
+        && advanced.contains(tab.querySelector('#input_pptemperature')) && !advanced.contains(tab.querySelector('#input_ppsuggestionspreset')),
+        'collapse only sampling controls, leaving preset visible');
+    check(suggestionSettings.textContent.includes('Max Tokens') && !suggestionSettings.textContent.includes('Suggestions Only'),
+        'use concise labels inside Suggestions');
+    const resegmentOption = segmentationCard.querySelector('#pp_resegment_after_delete');
+    check(resegmentOption.checked, 'restore the saved re-segmentation preference');
+    resegmentOption.click();
+    check(!document.getElementById('input_ppresegmentafterquickdelete').checked, 'mirror re-segmentation into the Swarm preset field');
+    const segmentPrompt = document.getElementById('input_ppsegmentationsystemprompt');
+    segmentPrompt.value = 'Classify by Action.';
+    triggerChangeFor(segmentPrompt);
+    check(segmentationCard.querySelector('textarea').value === segmentPrompt.value, 'load segmentation instructions from a native preset');
+    segmentationCard.querySelector('details button').click();
+    check(segmentPrompt.value === segmentPrompt.defaultValue, 'reset also updates the native parameter');
     check([...tab.querySelectorAll('.pp-section')].every(card => card.querySelector('small')?.textContent.trim())
-        && group.closest('.pp-section').contains(tab.querySelector('#input_ppadditionalinstructions')), 'explain each card and keep suggestion instructions beside the switch');
-    check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_ppsystemprompt'))
-        && parameters.contains(tab.querySelector('#input_pppreset')), 'saved switch belongs to Suggestions and sampling shares model section');
-    check(!tab.textContent.includes('[PP]') && tab.textContent.includes('Suggestions System Prompt')
-        && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels with stable parameter IDs');
+        && group.closest('.pp-section').contains(tab.querySelector('#input_ppsuggestionsadditionalinstructions')), 'explain each card and keep suggestion instructions beside the switch');
+    check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_ppsuggestionssystemprompt'))
+        && suggestionSettings.contains(tab.querySelector('#input_ppsuggestionspreset')) && parameters.querySelector('select').id === 'input_ppmodel',
+        'suggestion presets stay in Suggestions and Parameters starts with Model');
+    check([...tab.querySelectorAll('.pp-section')].every(card => !card.textContent.includes('[PP]'))
+        && tab.textContent.includes('Suggestions System Prompt')
+        && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in the four cards');
     check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
         && tab.querySelectorAll('.pp-section').length === 4 && tab.querySelectorAll('.pp-section [id^=input_pp]').length === 15,
         'move toggle and all controls out of the sidebar without duplicates');
     check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptedit.visible,
         'closed sidebar state and sidebar filtering do not hide the tab controls');
     check(document.querySelectorAll('#pp_edit_panel').length === 1, 'one instruction editor after rebinding');
-    const preset = document.getElementById('input_pppreset');
+    const preset = document.getElementById('input_ppsuggestionspreset');
     const presets = {
         Short: { ppmaxtokens: 12, pptemperature: 0.35, pptopp: 0.85 },
         Medium: { ppmaxtokens: 24, pptemperature: 0.45, pptopp: 0.90 },
@@ -170,18 +195,21 @@ async function run() {
     const initial = requests.shift();
     check(initial.api === 'PromptPredictListPresets' && !requests.length && preset.value === 'Medium', 'one library load after rebinding');
     initial.reply({ presets });
-    const instructions = document.getElementById('input_ppadditionalinstructions');
+    const instructions = document.getElementById('input_ppsuggestionsadditionalinstructions');
     check(instructions.value === 'Use one short descriptive phrase.', 'initial Medium guidance');
     instructions.value += '\nKeep the same lighting.';
     preset.value = 'Short';
     triggerChangeFor(preset);
     check(instructions.value === 'Use just a few descriptive words.\nKeep the same lighting.', 'replace length only');
-    check(preset.value === 'Short' && document.getElementById('input_ppmaxtokens').value === '12'
-        && document.getElementById('input_pptemperature').value === '0.35' && document.getElementById('input_pptopp').value === '0.85', 'short sampling controls');
+    check(preset.value === 'Short' && document.getElementById('input_ppsuggestionsmaxtokens').value === '12'
+        && document.getElementById('input_pptemperature').value === '0.45' && Number(document.getElementById('input_pptopp').value) === 0.9, 'short leaves global sampling alone');
     const temperature = document.getElementById('input_pptemperature');
     temperature.value = '0.52';
     triggerChangeFor(temperature);
-    check(preset.value === 'Custom', 'manual changes do not overwrite a named preset');
+    check(preset.value === 'Short', 'global temperature does not detach a suggestion preset');
+    document.getElementById('input_ppsuggestionsmaxtokens').value = '18';
+    triggerChangeFor(document.getElementById('input_ppsuggestionsmaxtokens'));
+    check(preset.value === 'Custom', 'manual token changes detach a suggestion preset');
     document.getElementById('pp_preset_edit').click();
     requests.shift().reply({ presets });
     const editor = document.getElementById('pp_preset_modal');
@@ -191,13 +219,13 @@ async function run() {
     editor.querySelector('#pp_preset_save').click();
     const savePreset = requests.shift();
     check(savePreset.api === 'PromptPredictSavePreset' && savePreset.input.ppmaxtokens === '18'
-        && savePreset.input.pptopp === '0.85' && savePreset.input.oldName === '', 'save only the requested sampling fields');
+        && Number(savePreset.input.pptopp) === 0.9 && savePreset.input.oldName === '', 'save only the requested sampling fields');
     savePreset.reply({ presets: { ...presets, Compact: { ...presets.Short, ppmaxtokens: 18, pptemperature: 0.52 } } });
-    check(preset.value === 'Compact' && document.getElementById('input_ppmaxtokens').value === '18', 'saved preset applied');
+    check(preset.value === 'Compact' && document.getElementById('input_ppsuggestionsmaxtokens').value === '18', 'saved preset applied');
     editor.querySelector('#pp_preset_close').click();
     preset.value = 'Medium';
     triggerChangeFor(preset);
-    check(preset.value === 'Medium' && temperature.value === '0.45', 'restore medium');
+    check(preset.value === 'Medium' && temperature.value === '0.52', 'restore medium without changing global temperature');
     preset.value = 'Long';
     triggerChangeFor(preset);
     check(instructions.value.startsWith('Use several connected descriptive phrases') && instructions.value.split('\n')[1] === 'Keep the same lighting.', 'Long preserves other guidance');
@@ -250,7 +278,7 @@ async function run() {
         && saveEditPrompt.input.name === 'Brief' && saveEditPrompt.input.oldName === '', 'copy editing Default to a separate library');
     saveEditPrompt.reply({ prompts: { Default: 'Treat requested edits as authoritative.', Brief: saveEditPrompt.input.text } });
     const editSystemPrompt = document.getElementById('input_ppeditsystemprompt');
-    check(editSystemPrompt.value === 'Brief' && document.getElementById('input_ppsystemprompt').value === 'Brief'
+    check(editSystemPrompt.value === 'Brief' && document.getElementById('input_ppsuggestionssystemprompt').value === 'Brief'
         && modal.querySelector('textarea').value === 'One word', 'same saved names do not overwrite the other library');
     editModal.querySelector('input').value = 'Scene Edits';
     editModal.querySelector('#pp_edit_prompt_save').click();
@@ -258,7 +286,7 @@ async function run() {
     check(renameEditPrompt.input.editing === true && renameEditPrompt.input.oldName === 'Brief', 'rename stays in editing library');
     renameEditPrompt.reply({ prompts: { Default: 'Treat requested edits as authoritative.', 'Image-to-Text': imagePrompt, 'Scene Edits': saveEditPrompt.input.text } });
     editModal.querySelector('#pp_edit_prompt_close').click();
-    check(editSystemPrompt.value === 'Scene Edits' && document.getElementById('input_ppsystemprompt').value === 'Brief',
+    check(editSystemPrompt.value === 'Scene Edits' && document.getElementById('input_ppsuggestionssystemprompt').value === 'Brief',
         'edit system prompt selection does not change autocomplete system prompt');
     box.focus();
     const upcoming = 'standing beside a lake, golden hour, cinematic lighting';
@@ -287,12 +315,12 @@ async function run() {
     edit('a lighthouse on a coast', 13);
     await wait();
     const insertion = requests.shift();
-    check(insertion.input.pppreset === 'Long' && insertion.input.ppmaxtokens === '64'
-        && insertion.input.pptemperature === '0.6' && insertion.input.pptopp === '0.95', 'long prediction parameters');
+    check(insertion.input.ppsuggestionspreset === 'Long' && insertion.input.ppsuggestionsmaxtokens === '64'
+        && insertion.input.pptemperature === '0.52' && Number(insertion.input.pptopp) === 0.9, 'send Long separately from global sampling');
     check(insertion.input.ppmodel === 'default' && insertion.input.model === 'base.safetensors'
         && insertion.input.qwenmodel === 'custom-qwen.safetensors' && !('gemmamodel' in insertion.input), 'use base model with enabled encoder overrides');
-    check(insertion.input.ppsystemprompt === 'Brief', 'use saved prompt by name');
-    check(insertion.input.ppadditionalinstructions === instructions.value, 'send multiline guidance separately');
+    check(insertion.input.ppsuggestionssystemprompt === 'Brief', 'use saved prompt by name');
+    check(insertion.input.ppsuggestionsadditionalinstructions === instructions.value, 'send multiline guidance separately');
     check(!('promptimages' in insertion.input || 'initimage' in insertion.input || 'videoendimage' in insertion.input), 'images opt-in only');
     check(insertion.input.context === 'a lighthouse ' && insertion.input.after === 'on a coast', 'both sides of caret');
     insertion.reply({ completion: 'at sunset' });
@@ -395,7 +423,7 @@ async function run() {
     requests.shift().reply({ completion: 'at dawn' });
     key('Tab');
     check(box.value === 'a coast at dawn', 'tail continuation');
-    document.getElementById('input_ppuseimages').checked = true;
+    document.getElementById('input_ppsuggestionsuseimages').checked = true;
     edit('a coast', 2);
     await wait();
     const vision = requests.shift();
@@ -413,7 +441,7 @@ async function run() {
     button.click();
     submitSelection('Make it a beach.');
     const visionRewrite = requests.shift();
-    check(visionRewrite.input.selected === 'coast' && !visionRewrite.input.ppuseimages && !visionRewrite.input.promptimages
+    check(visionRewrite.input.selected === 'coast' && !visionRewrite.input.ppsuggestionsuseimages && !visionRewrite.input.promptimages
         && !('initimage' in visionRewrite.input || 'videoendimage' in visionRewrite.input), 'selection edits ignore suggestion images');
     visionRewrite.reply({ completion: 'beach' });
     apply.click();
@@ -482,13 +510,19 @@ async function run() {
     }
     box.blur();
     check(!errors.length, 'no unexpected errors from existing controls');
-    check(!group.checked && getCookie('group_toggle_promptpredict') === 'no', 'prediction failure disables only suggestions');
+    check(!group.checked && !document.getElementById('input_ppenablesuggestions').checked, 'prediction failure disables only suggestions');
     const editInstruction = document.getElementById('pp_edit_instruction');
     const autoApply = document.getElementById('pp_edit_auto_apply');
     const subPrompts = document.getElementById('pp_edit_sub_prompts');
     const submit = document.getElementById('pp_edit_submit');
     const discard = document.getElementById('pp_edit_discard');
     const editStatus = document.getElementById('pp_edit_status');
+    const nativeEdit = document.getElementById('input_ppeditinstructions');
+    nativeEdit.value = 'Preset instructions';
+    triggerChangeFor(nativeEdit);
+    check(editInstruction.value === nativeEdit.value, 'native preset changes populate the edit instructions');
+    nativeEdit.value = '';
+    triggerChangeFor(nativeEdit);
     const original = 'A woman in a garden.\nThe woman smiles. <lora:portrait:0.8>';
     const replacement = 'Susan in a garden.\nSusan smiles. <lora:portrait:0.8>';
     function instruction(value) {
@@ -503,23 +537,25 @@ async function run() {
     }
     edit(original, 2, 7);
     editInstruction.focus();
-    check(submit.disabled, 'blank edit instruction cannot submit');
+    check(submit.disabled && submit.textContent === 'Edit Prompt', 'blank edit instruction cannot submit');
     instruction('Replace all mentions of "woman" with "Susan".');
     await wait();
     check(!requests.length, 'typing edit instructions does not request predictions');
     const named = startPromptEdit();
+    check(nativeEdit.value === editInstruction.value && !('ppeditselectioninstructions' in named.input)
+        && !('ppsegmentationsystemprompt' in named.input), 'capture typed instructions without sending unrelated drafts');
     check(!subPrompts.checked && !named.input.processSubPrompts, 'sub-prompts are preserved by default');
     submit.click();
     check(!requests.length && submit.disabled && !discard.hidden, 'prevent duplicate submissions while editing');
     check(named.input.context === original && named.input.editInstruction === editInstruction.value
         && !named.input.selected && !named.input.after, 'edit the whole multiline prompt including tags, not the selection');
-    check(named.input.ppmodel === 'test' && !named.input.ppuseimages && !named.input.promptimages
+    check(named.input.ppmodel === 'test' && !named.input.ppsuggestionsuseimages && !named.input.promptimages
         && !named.input.textencodedimage, 'full edits reuse the model without suggestion images or sizing');
     document.querySelector('#alt_prompt_image_area img').dataset.filedata = 'inputs/new.png';
     await wait();
-    document.getElementById('input_ppuseimages').click();
+    document.getElementById('input_ppsuggestionsuseimages').click();
     check(!discard.hidden, 'changing suggestion attachments or the image switch preserves pending edits');
-    check(named.input.ppeditsystemprompt === 'Scene Edits' && named.input.ppsystemprompt === 'Brief', 'send independent edit system prompt selection');
+    check(named.input.ppeditsystemprompt === 'Scene Edits' && named.input.ppsuggestionssystemprompt === 'Brief', 'send independent edit system prompt selection');
     named.reply({ completion: replacement });
     check(!group.checked, 'manual submissions work without enabling suggestions');
     group.click();
@@ -588,7 +624,7 @@ async function run() {
     changedEditSystem.reply({ completion: 'obsolete edit system prompt' });
     check(edited.hidden, 'changing edit system prompt invalidates in-flight edit');
     const noEditSystem = startPromptEdit();
-    check(noEditSystem.input.ppeditsystemprompt === 'None' && noEditSystem.input.ppsystemprompt === 'Brief', 'omit editing system independently');
+    check(noEditSystem.input.ppeditsystemprompt === 'None' && noEditSystem.input.ppsuggestionssystemprompt === 'Brief', 'omit editing system independently');
     noEditSystem.reply({ interrupted: true });
 
     for (const completion of ['', 'x'.repeat(8193), 'A portrait without the original tag.', replacement + '<extra>']) {
@@ -657,7 +693,7 @@ async function run() {
     await wait();
     const disabledEdit = startPromptEdit();
     group.click();
-    document.getElementById('input_ppsystemprompt').dispatchEvent(new Event('change'));
+    document.getElementById('input_ppsuggestionssystemprompt').dispatchEvent(new Event('change'));
     disabledEdit.reply({ completion: 'Independent edit.' });
     check(!edited.hidden && !group.checked, 'suggestion settings and switch leave in-flight edits intact');
     reviewCancel.click();
@@ -670,7 +706,8 @@ async function run() {
     submit.click();
     check(!requests.length && errors.shift()?.includes('8192'), 'reject oversized original prompt before a request');
     edit('', 0);
-    const useImages = document.getElementById('input_ppuseimages');
+    check(submit.textContent === 'Generate Prompt', 'offer creation for an empty prompt');
+    const useImages = document.getElementById('input_ppsuggestionsuseimages');
     useImages.checked = false;
     triggerChangeFor(useImages);
     instruction('Create a prompt about a dog riding a skateboard.');
@@ -722,7 +759,7 @@ async function run() {
     check(apply.hidden && edited.hidden && review.open && !remove.hidden, 'removing a selection reference invalidates only its preview');
     reviewSubmit.click();
     const withoutImage = requests.shift();
-    check(!withoutImage.input.promptimages && !withoutImage.input.ppuseimages, 'removed selection reference does not fall back to the main image');
+    check(!withoutImage.input.promptimages && !withoutImage.input.ppsuggestionsuseimages, 'removed selection reference does not fall back to the main image');
     useImages.click();
     withoutImage.reply({ completion: 'black dog' });
     const canvas = document.createElement('canvas');
@@ -737,7 +774,7 @@ async function run() {
     reviewSubmit.click();
     const guided = requests.shift();
     const localImage = selectionDrop.querySelector('img').src;
-    check(guided.input.ppuseimages && guided.input.promptimages.length === 1 && guided.input.promptimages[0] === localImage
+    check(guided.input.ppsuggestionsuseimages && guided.input.promptimages.length === 1 && guided.input.promptimages[0] === localImage
         && localImage !== mainImage && !useImages.checked, 'send only the replacement reference without enabling global images');
     const sentImage = new Image();
     sentImage.src = guided.input.promptimages[0];
@@ -759,6 +796,7 @@ async function run() {
     editSystemPrompt.value = 'Image-to-Text';
     triggerChangeFor(editSystemPrompt);
     const describe = startPromptEdit();
+    check(submit.textContent === 'Describe Image', 'name the image description action');
     check(subPrompts.disabled && !describe.input.processSubPrompts, 'image descriptions do not repeat for sub-prompts');
     check(describe.input.ppeditsystemprompt === 'Image-to-Text' && describe.input.promptimages.length === 1
         && describe.input.editInstruction.includes('Describe') && describe.input.context === '', 'image-only description request');
@@ -768,7 +806,7 @@ async function run() {
     instruction('Focus on the dog.');
     const withReference = startPromptEdit();
     check(withReference.input.editInstruction === 'Focus on the dog.', 'optional description instructions are sent');
-    check(withReference.input.ppuseimages && withReference.input.promptimages.length === 1
+    check(withReference.input.ppsuggestionsuseimages && withReference.input.promptimages.length === 1
         && withReference.input.promptimages[0].startsWith('data:image/png;base64,') && !useImages.checked
         && !withReference.input.initimage, 'explicit reference does not opt in to other image sources');
     remove.click();
@@ -779,7 +817,7 @@ async function run() {
     editSystemPrompt.value = 'Default';
     triggerChangeFor(editSystemPrompt);
     const noReference = startPromptEdit();
-    check(!noReference.input.promptimages && !noReference.input.ppuseimages, 'removed reference is not sent again');
+    check(!noReference.input.promptimages && !noReference.input.ppsuggestionsuseimages, 'removed reference is not sent again');
     noReference.reply({ interrupted: true });
     const segment = document.getElementById('pp_segment');
     const editSegments = document.getElementById('pp_edit_segments');
@@ -791,8 +829,10 @@ async function run() {
     edit(scene, 0);
     segment.click();
     const globalSegments = requests.shift();
+    const segmentStatus = segmentCard.querySelector('[role=status]');
+    check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Segmenting'), 'show segmentation progress');
     check(globalSegments.input.context === scene && globalSegments.input.segmentationPrompt.includes('Character')
-        && !globalSegments.input.processSubPrompts && !globalSegments.input.ppuseimages && !globalSegments.input.promptimages,
+        && !globalSegments.input.processSubPrompts && !globalSegments.input.ppsuggestionsuseimages && !globalSegments.input.promptimages,
         'segmentation uses a dedicated text-only request, global by default');
     clearSegments.click();
     globalSegments.reply({ segments: [{ start: 0, end: 5, category: 'Character' }] });
@@ -826,6 +866,8 @@ async function run() {
     autoApply.checked = false;
     quickDelete.click();
     const quickRequest = requests.shift();
+    check(quickDelete.textContent.includes('Quick Delete') && segmentStatus.classList.contains('pp-busy')
+        && segmentStatus.textContent.includes('Removing'), 'distinguish immediate deletion and show cleanup progress');
     const removed = quickRequest.input.editsegments;
     check(quickDelete.disabled && !review.open && box.value.includes('runs') && removed.length === 1
         && removed[0].removed && box.value.slice(removed[0].start, removed[0].end) === 'runs',
@@ -839,16 +881,18 @@ async function run() {
     segmentCard.querySelectorAll('.pp-segment-delete')[1].click();
     requests.shift().reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
     const refresh = requests.shift();
+    check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Re-segmenting'), 'distinguish automatic re-segmentation');
     check(refresh.input.context === box.value && !box.value.includes('runs') && refresh.input.processSubPrompts
         && refresh.input.segmentationPrompt === allSegments.input.segmentationPrompt, 're-segment the cleaned prompt using current settings');
     refresh.reply({ segments: [{ start: 0, end: 8, category: 'Character' }] });
-    check(layer.children.length === 1 && layer.children[0].textContent === 'A kitten'
+    check(!segmentStatus.classList.contains('pp-busy') && layer.children.length === 1 && layer.children[0].textContent === 'A kitten'
         && segmentCard.querySelectorAll('.pp-segment-delete').length === 1, 'refresh highlights and quick delete buttons');
     undo.click();
     check(layer.children.length === 3 && !requests.length, 'undo restores original highlights without another request');
     const referenceList = review.querySelector('#pp_review_segments ul');
     editSegments.click();
     const deleteAction = referenceList.children[1].querySelector('button');
+    check(reviewSubmit.textContent === 'Rewrite Segments', 'label the segment rewrite action');
     check(deleteAction.title.includes('Exclude') && review.querySelectorAll('.pp-segment-key .pp-category').length === 9
         && referenceList.children[1].querySelector('span').textContent === 'runs' && referenceList.children[1].style.backgroundColor
         !== referenceList.children[0].style.backgroundColor, 'colored phrase-only chips have a legend and removal tooltip');
@@ -857,6 +901,7 @@ async function run() {
         'removing a chip stages a change without altering the prompt and allows submitting without instructions');
     reviewSubmit.click();
     const cleanup = requests.shift();
+    check(review.querySelector('[role=status].pp-busy')?.textContent.includes('Rewriting'), 'show rewrite progress in the modal');
     check(cleanup.input.editsegments[1].removed && cleanup.input.editInstruction.includes('Smooth')
         && referenceList.querySelector('button').disabled, 'send the removed range for filtering, with cleanup instructions and locked chips');
     cleanup.reply({ completion: 'A kitten <lora:dog:1>\n<refiner>in sunlight' });
@@ -885,7 +930,9 @@ async function run() {
     referenceList.children[1].querySelector('button').click();
     submitSelection('Organize into Markdown.');
     const batch = requests.shift();
-    check(batch.input.context === beforeBatch && !batch.input.ppuseimages && !batch.input.selected
+    check(document.getElementById('input_ppeditsegmentsinstructions').value === 'Organize into Markdown.'
+        && document.getElementById('input_ppeditselectioninstructions').value === 'Make it a kitten.', 'store distinct dialog instructions');
+    check(batch.input.context === beforeBatch && !batch.input.ppsuggestionsuseimages && !batch.input.selected
         && batch.input.editInstruction === 'Organize into Markdown.'
         && JSON.stringify(batch.input.editsegments) === JSON.stringify([
             { start: 0, end: 8, category: 'Character' },
@@ -906,6 +953,7 @@ async function run() {
     check(box.value === beforeBatch && !editSegments.disabled && layer.children.length === 3, 'one undo restores text and highlights');
     autoApply.checked = false;
     editSegments.click();
+    check(review.querySelector('textarea').value === 'Organize into Markdown.', 'restore segment instructions independently');
     referenceList.firstElementChild.querySelector('button').click();
     submitSelection('Remove the background.');
     reviewCancel.click();
