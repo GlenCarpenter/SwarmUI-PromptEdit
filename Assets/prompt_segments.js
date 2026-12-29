@@ -14,7 +14,7 @@ class PromptSegmentation {
         this.card.id = 'pp_segmentation';
         this.card.innerHTML = `
             <h6>Prompt Segmentation</h6>
-            <small>Click a chip to select or deselect it for deletion. Click its pencil or a prompt highlight to edit. Alt-click a highlight to place the cursor.</small>
+            <small>Click chips or categories to mark phrases for deletion. Click a pencil or prompt highlight to edit. Alt-click a highlight to place the cursor.</small>
             <div class="pp-segment-key"></div>
             <label title="Include the text after Swarm section markers. Tags themselves are always skipped.">
                 <input type="checkbox" id="pp_segment_subprompts" autocomplete="off"> Process Sub-Prompts
@@ -46,12 +46,14 @@ class PromptSegmentation {
         this.status = this.card.querySelector('[role=status]');
         this.list = this.card.querySelector('.pp-segment-list');
         this.key = this.card.querySelector('.pp-segment-key');
-        for (let [name, color] of this.categories) {
-            let label = createSpan(null, 'pp-category');
-            label.style.setProperty('--pp-color', color);
-            label.textContent = translate(name);
-            this.key.append(label);
-        }
+        this.buildKey(this.key, 'Select or deselect for deletion', (category, pressed) => {
+            for (let range of this.ranges) {
+                if (range.category === category) {
+                    range.button.ariaPressed = String(pressed);
+                }
+            }
+            this.update();
+        });
         this.include.onchange = () => this.clear();
         this.run.onclick = () => this.start();
         this.edit.onclick = () => {
@@ -69,19 +71,73 @@ class PromptSegmentation {
         this.layer.setAttribute('aria-hidden', 'true');
         this.layer.hidden = true;
         editor.box.parentElement.append(this.layer);
+        editor.box.addEventListener('pointermove', e => {
+            if (!this.layer.hidden) {
+                this.hover(this.hitTest(e));
+            }
+        });
+        editor.box.addEventListener('pointerleave', () => this.hover(null));
         editor.box.addEventListener('click', e => {
             let box = editor.box;
             if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || box.selectionStart != box.selectionEnd
                 || this.original !== box.value || this.layer.hidden) {
                 return;
             }
-            // The last wrapped line's empty space can have the same caret offset as the last word.
-            let hit = this.ranges.find(range => [...range.mark.getClientRects()].some(rect =>
-                e.clientX >= rect.left && e.clientX < rect.right && e.clientY >= rect.top && e.clientY < rect.bottom));
+            let hit = this.hitTest(e);
             if (hit) {
                 this.open(hit);
             }
         });
+    }
+
+    buildKey(key, action, toggle) {
+        for (let [name, color] of this.categories) {
+            let label = document.createElement('button');
+            label.type = 'button';
+            label.className = 'pp-category';
+            label.dataset.category = name;
+            label.style.setProperty('--pp-color', color);
+            label.textContent = translate(name);
+            label.title = `${translate(action)}: ${label.textContent}`;
+            label.onclick = () => toggle(name, label.ariaPressed !== 'true');
+            key.append(label);
+        }
+    }
+
+    static updateKey(key, ranges, isPressed, busy) {
+        let counts = new Map();
+        for (let range of ranges) {
+            let count = counts.get(range.category) || { total: 0, pressed: 0 };
+            count.total++;
+            if (isPressed(range)) {
+                count.pressed++;
+            }
+            counts.set(range.category, count);
+        }
+        for (let label of key.children) {
+            let count = counts.get(label.dataset.category);
+            label.disabled = busy || !count;
+            label.ariaPressed = !count?.pressed ? 'false' : count.pressed === count.total ? 'true' : 'mixed';
+        }
+    }
+
+    hitTest(e) {
+        // The last wrapped line's empty space can have the same caret offset as the last word.
+        return this.ranges.find(range => [...range.mark.getClientRects()].some(rect =>
+            e.clientX >= rect.left && e.clientX < rect.right && e.clientY >= rect.top && e.clientY < rect.bottom));
+    }
+
+    hover(range) {
+        if (this.hovered === range) {
+            return;
+        }
+        for (let item of [this.hovered, range]) {
+            if (item) {
+                item.mark.classList.toggle('pp-linked', item === range);
+                item.button.parentElement.classList.toggle('pp-linked', item === range);
+            }
+        }
+        this.hovered = range;
     }
 
     quickDelete() {
@@ -116,6 +172,7 @@ class PromptSegmentation {
     }
 
     clear(message = '') {
+        this.hover(null);
         this.job = null;
         this.waitingAfterDelete = false;
         this.original = null;
@@ -137,10 +194,12 @@ class PromptSegmentation {
             return;
         }
         this.run.disabled = !!this.job || !!this.editor.promptEdit || num_waiting_gens > 0;
-        this.status.classList.toggle('pp-busy', !!this.job || !!this.editor.promptEdit?.quickDelete);
+        setPromptEditBusy(this.status, !!this.job || !!this.editor.promptEdit?.quickDelete);
         this.edit.disabled = this.run.disabled || !this.ranges.length;
+        PromptSegmentation.updateKey(this.key, this.ranges, range => range.button.ariaPressed === 'true', this.edit.disabled);
         let count = 0;
-        for (let { button, pencil } of this.ranges) {
+        for (let { button, pencil, mark } of this.ranges) {
+            mark.classList.toggle('pp-omitted', button.ariaPressed === 'true');
             if (button.ariaPressed === 'true') {
                 count++;
             }
@@ -214,6 +273,7 @@ class PromptSegmentation {
     }
 
     show(segments) {
+        this.hover(null);
         let cursor = 0;
         let scrollTop = this.list.scrollTop;
         this.layer.replaceChildren();
@@ -256,6 +316,8 @@ class PromptSegmentation {
             this.ranges.push(range);
             pencil.onclick = () => this.open(range);
             let row = createDiv(null, 'pp-segment-chip pp-segment-row');
+            row.onpointerenter = () => this.hover(range);
+            row.onpointerleave = () => this.hover(null);
             row.style.backgroundColor = color;
             row.append(button, pencil);
             this.list.append(row);

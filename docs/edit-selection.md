@@ -7,7 +7,7 @@ Use **Edit Selection** when the rest of the prompt should stay exactly as writte
 1. Select text in the positive prompt. For example, select `at noon` in `A lighthouse at noon, watercolor`. Keep the selection outside Swarm tags. Selections inside or across tags are skipped.
 2. Click **Edit Selection** above the prompt. If you've already segmented it, you can instead click a highlighted phrase or the pencil on its chip.
 3. Enter an instruction such as `Change the time to dusk.`, then click **Edit Selection** or press **Alt+Enter**.
-4. Compare the original and proposed wording. **Regenerate** retries with the same instructions, or you can revise them and submit again. **Accept** replaces only the selected text. **Cancel** or **Escape** leaves the prompt unchanged.
+4. Compare the original and proposed wording. **Regenerate** retries with the same instructions, or you can revise them and submit again. [Edit the proposal or browse earlier versions](edit-prompt.md#refine-and-compare-proposals) before choosing **Accept** to replace only the selected text. **Cancel** or **Escape** leaves the prompt unchanged.
 
 The model receives the selected text, not the surrounding prompt. Supply any necessary context in the instructions. This tool uses **Edit System Prompt** and always requires review, even when automatic application is on. The dialog remembers its own last instructions separately from **Edit Segments**.
 
@@ -19,6 +19,6 @@ The model receives the selected text, not the surrounding prompt. Supply any nec
 
 ## Use a different reference for one edit
 
-The dialog starts with the [Edit Prompt reference](edit-prompt.md#use-a-reference-image), if present. With a vision-capable model, drop a JPEG, PNG, or WebP into the dialog and try `Match the dog's markings to the reference.`
+The dialog starts with the [Edit Prompt reference](edit-prompt.md#use-a-reference-image), if present. With a vision-capable model, drop a JPEG, PNG, or WebP into the dialog or paste an image with **Ctrl/Cmd+V** in its instruction box or focused dropzone. Try `Match the dog's markings to the reference.`
 
 Replacing or removing the image affects only this selection. **Regenerate** reuses the displayed reference. Closing the dialog discards local image changes.

@@ -122,11 +122,36 @@
 .pp-segment-layer span {
     border-radius: 0.2em;
 }
+.pp-segment-layer .pp-omitted {
+    text-decoration: line-through 2px #df3545;
+}
+.pp-segment-layer .pp-linked, #pp_edit_original .pp-linked {
+    outline: 2px solid var(--text, CanvasText);
+    background-image: linear-gradient(rgb(255 255 255 / 24%) 0 100%);
+}
+.pp-segment-chip.pp-linked {
+    outline: 2px solid var(--text, CanvasText);
+}
 .pp-segment-key {
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem 0.65rem;
     font-size: 0.9em;
+}
+.pp-category {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    padding: 0.1rem 0.2rem;
+    border: 0;
+    border-radius: 0.3rem;
+    cursor: pointer;
+}
+.pp-category:hover:not(:disabled), .pp-category[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--pp-color);
+}
+.pp-category[aria-pressed="mixed"] {
+    text-decoration: underline dashed var(--pp-color);
 }
 .pp-category::before {
     content: "";
@@ -187,6 +212,10 @@
 }
 .pp-segment-edit:disabled {
     opacity: 0.5;
+}
+.pp-busy::after {
+    content: " " attr(data-elapsed);
+    font-variant-numeric: tabular-nums;
 }
 .pp-busy::before {
     content: "";
@@ -420,10 +449,28 @@ button.pp-segment-chip, .pp-segment-phrase {
     border-left: 1px solid var(--light-border, gray);
 }
 .pp-diff h6 {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
     position: sticky;
     top: 0;
     padding: 0.6rem;
     background: var(--background-gray, Canvas);
+}
+.pp-candidates {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+#pp_edit_proposal {
+    margin-inline-start: auto;
+}
+#pp_proposal {
+    font: inherit;
+    padding: 0.75rem;
+    resize: vertical;
+    max-height: 40vh;
 }
 .pp-diff section > div {
     padding: 0.75rem;

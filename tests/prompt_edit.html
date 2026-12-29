@@ -408,7 +408,23 @@ async function run() {
     check(apply.hidden && reviewSubmit.disabled && requests[0].input.selected === 'at sunset'
         && requests[0].input.editInstruction === 'Make it later.', 'regenerate from the original selection');
     check(requests[0].input.context === '' && !requests[0].input.after, 'regeneration also excludes surrounding text');
-    requests.shift().reply({ completion: 'at dusk' });
+    requests.shift().reply({ completion: 'after dark' });
+    const previousProposal = review.querySelector('#pp_previous');
+    const nextProposal = review.querySelector('#pp_next');
+    const editProposal = review.querySelector('#pp_edit_proposal');
+    const proposal = review.querySelector('#pp_proposal');
+    check(!previousProposal.disabled && nextProposal.disabled && edited.textContent === 'after dark', 'open the latest proposal');
+    editProposal.click();
+    proposal.value = 'at midnight';
+    triggerChangeFor(proposal);
+    editProposal.click();
+    check(edited.textContent === 'at midnight' && edited.querySelector('ins') && box.value.includes('at sunset'),
+        'compare a manual revision without applying it');
+    previousProposal.click();
+    check(edited.textContent === 'at dusk' && previousProposal.disabled, 'restore the earlier candidate');
+    nextProposal.click();
+    check(edited.textContent === 'at midnight' && !requests.length, 'keep manual refinements while navigating locally');
+    previousProposal.click();
     check(!generations.length, 'unchanged results, previews and text regeneration never generate images');
     apply.click();
     check(box.value === 'a lighthouse at dusk on a coast', 'replace only selection');
@@ -424,8 +440,15 @@ async function run() {
         'the model never receives the second paragraph');
     paragraph.reply({ completion: 'Red cat' });
     check(edited.textContent === 'Red cat\n', 'preserve selected line break');
+    check(review.querySelector('.pp-candidates').hidden, 'new review starts without prior candidates');
+    editProposal.click();
+    proposal.value = 'Red cat <lora:x>';
+    triggerChangeFor(proposal);
+    check(apply.disabled && reviewSubmit.disabled, 'reject tags added to an edited selection');
+    proposal.value = 'Ginger cat\n';
+    triggerChangeFor(proposal);
     apply.click();
-    check(box.value === 'Red cat\n\nThe dog balances on a skateboard.', 'leave unselected dog and paragraph spacing unchanged');
+    check(box.value === 'Ginger cat\n\nThe dog balances on a skateboard.', 'apply the manual draft and leave unselected text and spacing unchanged');
     edit('A red dog, soft light.', 2, 9);
     button.click();
     submitSelection('Make the dog blue.');
@@ -614,6 +637,12 @@ async function run() {
     check(review.open && edited.textContent === replacement && oldText.textContent === original
         && edited.querySelector('ins') && oldText.querySelector('del') && !apply.hidden && box.value === original,
         'full multiline replacement remains a preview until Apply');
+    editProposal.click();
+    proposal.value = 'No tags';
+    triggerChangeFor(proposal);
+    check(apply.disabled && box.value === original, 'manual changes cannot remove protected tags');
+    editProposal.click();
+    check(!apply.disabled && edited.textContent === replacement, 'discard invalid changes back to the original candidate');
     box.focus();
     box.setSelectionRange(0, 0);
     await wait();
@@ -624,6 +653,9 @@ async function run() {
     const background = startPromptEdit();
     background.reply({ completion: replacement + '\nBackground: a colorful bedroom.' });
     check(reviewSubmit.textContent === 'Regenerate', 'whole prompt offers regeneration');
+    editProposal.click();
+    proposal.value = replacement + '\nA new room.';
+    triggerChangeFor(proposal);
     reviewSubmit.click();
     const regenerated = requests.shift();
     check(regenerated.input.context === replacement && regenerated.input.editInstruction === background.input.editInstruction,
@@ -821,7 +853,14 @@ async function run() {
     originalCanvas.width = 2000;
     originalCanvas.height = 500;
     const png = await new Promise(resolve => originalCanvas.toBlob(resolve));
-    dropFile(new File([png], 'dog.png', { type: 'image/png' }));
+    function pasteImage(target, image) {
+        const clipboardData = new DataTransfer();
+        clipboardData.items.add(image);
+        const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        check(event.defaultPrevented, 'handle image paste locally');
+    }
+    pasteImage(editInstruction, new File([png], 'dog.png', { type: 'image/png' }));
     check(submit.disabled, 'wait for the dropped reference to decode');
     for (let i = 0; i < 30 && submit.disabled; i++) {
         await wait();
@@ -853,7 +892,7 @@ async function run() {
     canvas.width = 1200;
     canvas.height = 1800;
     const otherImage = await new Promise(resolve => canvas.toBlob(resolve));
-    dropFile(new File([otherImage], 'other.png', { type: 'image/png' }), selectionDrop);
+    pasteImage(selectionDrop, new File([otherImage], 'other.png', { type: 'image/png' }));
     check(reviewSubmit.disabled && apply.hidden, 'wait for the selection reference and discard the previous preview');
     for (let i = 0; i < 30 && reviewSubmit.disabled; i++) {
         await wait();
@@ -918,11 +957,14 @@ async function run() {
     const globalSegments = requests.shift();
     const segmentStatus = segmentCard.querySelector('[role=status]');
     check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Segmenting'), 'show segmentation progress');
+    await new Promise(resolve => setTimeout(resolve, 220));
+    check(parseFloat(segmentStatus.dataset.elapsed) > 0, 'advance the elapsed time while segmenting');
     check(globalSegments.input.context === scene && globalSegments.input.segmenting
         && globalSegments.input.pedsegmentationsystemprompt === 'Brief' && !('segmentationPrompt' in globalSegments.input)
         && !globalSegments.input.processSubPrompts && !globalSegments.input.pedsuggestionsuseimages && !globalSegments.input.promptimages,
         'segmentation uses a dedicated text-only request, global by default');
     clearSegments.click();
+    check(!segmentStatus.dataset.elapsed, 'stop the elapsed timer on cancellation');
     globalSegments.reply({ segments: [{ start: 0, end: 5, category: 'Character' }] });
     check(layer.hidden && box.value === scene, 'clearing pending segmentation ignores the late result');
     segmentCard.querySelector('#pp_segment_subprompts').click();
@@ -940,6 +982,14 @@ async function run() {
         && layer.children[0].style.backgroundColor !== layer.children[1].style.backgroundColor,
         'show distinct non-overlapping highlights without changing the prompt or marking tags');
     const hit = layer.children[0].getBoundingClientRect();
+    box.dispatchEvent(new PointerEvent('pointermove', { clientX: hit.left + 3, clientY: hit.top + 3 }));
+    check(segmentCard.querySelector('.pp-linked .pp-segment-phrase')?.textContent === 'A dog', 'hover from prompt to matching chip');
+    box.dispatchEvent(new PointerEvent('pointerleave'));
+    const actionRow = segmentCard.querySelectorAll('.pp-segment-row')[1];
+    actionRow.dispatchEvent(new PointerEvent('pointerenter'));
+    check(layer.querySelector('.pp-linked')?.textContent === 'runs', 'hover from chip to matching highlight');
+    actionRow.dispatchEvent(new PointerEvent('pointerleave'));
+    check(!layer.querySelector('.pp-linked') && !segmentCard.querySelector('.pp-linked'), 'clear hover when leaving either view');
     box.dispatchEvent(new MouseEvent('click', { clientX: hit.left + 3, clientY: hit.top + 3, altKey: true }));
     check(!review.open, 'Alt-click bypasses segment editing');
     box.dispatchEvent(new MouseEvent('click', { clientX: hit.left + 3, clientY: hit.top + 3 }));
@@ -961,6 +1011,8 @@ async function run() {
     check(firstChip.offsetWidth === chipWidth && getComputedStyle(chips[0]).color !== chipColor,
         'highlight a selected chip without changing its width');
     check(chips[0].ariaPressed === 'true' && !deleteSelected.disabled && !review.open, 'clicking a chip selects it without editing');
+    check(getComputedStyle(layer.children[0]).textDecorationLine === 'line-through' && box.value.startsWith('A kitten'),
+        'preview pending deletion without changing text');
     chips[0].click();
     check(chips[0].ariaPressed === 'false' && deleteSelected.disabled, 'click again to deselect');
     chips[2].click();
@@ -1014,6 +1066,9 @@ async function run() {
     const referenceList = review.querySelector('#pp_review_segments ul');
     editSegments.click();
     const actionChip = referenceList.children[1].querySelector('button');
+    actionChip.dispatchEvent(new PointerEvent('pointerenter'));
+    check(oldText.querySelector('.pp-linked')?.textContent === 'runs', 'link modal chip to the original phrase');
+    actionChip.dispatchEvent(new PointerEvent('pointerleave'));
     check(oldText.textContent === box.value && oldText.querySelectorAll('span').length === 3
         && oldText.children[1].style.backgroundColor === layer.children[1].style.backgroundColor,
         'original preserves prompt tags and matches the prompt highlight colors');
@@ -1130,7 +1185,21 @@ async function run() {
     check(phraseList.scrollHeight > phraseList.clientHeight
         && [...phraseList.querySelectorAll('button')].every(row => row.clientHeight >= row.scrollHeight),
         'long segment lists scroll without shrinking or clipping individual rows');
+    const characterKey = segmentCard.querySelector('[data-category="Character"]');
+    phraseList.querySelector('.pp-segment-phrase').click();
+    check(characterKey.ariaPressed === 'mixed', 'a partial category selection is visible in the legend');
+    characterKey.click();
+    check(layer.querySelectorAll('.pp-omitted').length === 100 && deleteSelected.textContent.includes('(100)'),
+        'toggle all same-category ranges including repeated phrases');
+    characterKey.click();
+    check(!layer.querySelector('.pp-omitted') && deleteSelected.disabled, 'clear deletion preview by category');
     editSegments.click();
+    const modalKey = review.querySelector('[data-category="Character"]');
+    modalKey.click();
+    check(oldText.querySelectorAll('.pp-omitted').length === 100 && !layer.querySelector('.pp-omitted'),
+        'modal category exclusions are independent of card selection');
+    modalKey.click();
+    check(!oldText.querySelector('.pp-omitted'), 'restore all excluded phrases by category');
     check(referenceList.children.length === 100 && referenceList.clientHeight > 0 && referenceList.scrollHeight > referenceList.clientHeight,
         'long chip lists scroll inside the review dialog');
     referenceList.scrollTop = 50;

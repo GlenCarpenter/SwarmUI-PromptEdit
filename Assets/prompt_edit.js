@@ -498,7 +498,7 @@ class PromptEditor {
             this.review = new PromptEditReview(this);
             this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
-            this.reference = this.bindReferenceImage(this.editPanel.querySelector('#pp_reference'), () => {
+            this.reference = this.bindReferenceImage(this.editPanel.querySelector('#pp_reference'), this.editInstruction, () => {
                 if (!this.promptEdit?.selection) {
                     this.discardPromptEdit('Prompt edit discarded because the reference image changed.');
                 }
@@ -549,12 +549,12 @@ class PromptEditor {
         return data;
     }
 
-    bindReferenceImage(container, onChange) {
+    bindReferenceImage(container, instruction, onChange) {
         container.innerHTML = `
             <input type="file" id="${container.id}_file" accept="image/jpeg,image/png,image/webp" hidden>
             <button type="button" id="${container.id}_drop" class="basic-button pp-reference-drop">
                 <img alt="Reference preview" hidden>
-                <span>Drop a reference image or click to browse (vision model required)</span>
+                <span>Drop an image, paste into instructions, or click to browse (vision model required)</span>
             </button>
             <button type="button" class="basic-button" id="${container.id}_remove" hidden>Remove reference</button>`;
         let file = container.querySelector('input');
@@ -623,6 +623,15 @@ class PromptEditor {
             onChange();
         });
         drop.addEventListener('click', () => file.click());
+        let paste = e => {
+            if (e.clipboardData?.files.length && !container.hidden && !drop.disabled) {
+                e.preventDefault();
+                e.stopPropagation();
+                load(e.clipboardData.files);
+            }
+        };
+        drop.addEventListener('paste', paste);
+        instruction.addEventListener('paste', paste);
         file.addEventListener('change', () => {
             if (file.files.length) {
                 load(file.files);
@@ -690,7 +699,7 @@ class PromptEditor {
         if (this.editSubmit.textContent !== action) {
             this.editSubmit.textContent = action;
         }
-        this.editStatus.classList.toggle('pp-busy', !!(this.promptEdit?.pending || this.promptEdit?.running));
+        setPromptEditBusy(this.editStatus, !!(this.promptEdit?.pending || this.promptEdit?.running));
         let ready = this.describingImage ? this.reference.image : this.editInstruction.value.trim();
         this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
@@ -720,6 +729,8 @@ class PromptEditor {
     reportEditError(error) {
         if (this.review?.dialog.open && this.promptEdit) {
             this.promptEdit.running = this.promptEdit.pending = false;
+            this.editStatus.textContent = error;
+            this.updateEditControls();
             this.review.render(this.promptEdit, error);
             return;
         }
@@ -777,6 +788,16 @@ class PromptEditor {
             }
         }
         return depth ? null : JSON.stringify(tags);
+    }
+
+    proposalError(edit, text, allowEmpty) {
+        let original = edit.original;
+        let replaced = edit.selection ? edit.selection.end - edit.selection.start : original.length;
+        if ((!text.trim() && !(allowEmpty && text === '')) || original.length - replaced + text.length > 8192
+            || (edit.selection ? /[<>]/.test(text) : this.promptTags(text) != this.promptTags(original))) {
+            return 'The edited prompt is empty, exceeds 8192 characters, or changes prompt tags. Try different edit instructions.';
+        }
+        return '';
     }
 
     requestPromptEdit() {
@@ -846,9 +867,9 @@ class PromptEditor {
                         text = original.match(/^\s*/)[0] + text + original.match(/\s*$/)[0];
                     }
                     let cleared = edit.segments?.some(s => s.removed) && data.cleared === true && text === '';
-                    if ((!text && !cleared) || edit.original.length - original.length + text.length > 8192
-                        || (edit.selection ? /[<>]/.test(text) : this.promptTags(text) != this.promptTags(original))) {
-                        this.reportEditError('The edited prompt is empty, exceeds 8192 characters, or changes prompt tags. Try different edit instructions.');
+                    let error = this.proposalError(edit, text ?? '', cleared);
+                    if (error) {
+                        this.reportEditError(error);
                     }
                     else if (text.trim() == original.trim()) {
                         this.retryOrDismiss(edit.selection
@@ -862,7 +883,7 @@ class PromptEditor {
                         }
                         else {
                             this.editStatus.textContent = 'Review the proposed changes.';
-                            this.review.render(edit);
+                            this.review.addCandidate(edit);
                             this.updateEditControls();
                         }
                     }

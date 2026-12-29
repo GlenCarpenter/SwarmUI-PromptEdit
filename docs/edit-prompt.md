@@ -17,9 +17,17 @@ Check **Create new prompt** to generate fresh main text every time, even when th
 
 **Automatically apply edits** skips review for whole-prompt requests, including image descriptions. [Edit Selection](edit-selection.md) and [Edit Segments](segmentation.md#rewrite-several-segments) always require review.
 
+## Refine and compare proposals
+
+While an edit or segmentation request is running, the status shows elapsed time in seconds. In any review dialog:
+
+- Click **Edit** beside **Proposed** to change the wording yourself. **Preview** refreshes the comparison without calling the model. You can also **Accept** directly from the text box. Keep protected tags intact and the resulting prompt within 8192 characters.
+- **Regenerate** requests another version from the original, not from your manual revision. Use the arrows beside **Proposed** to compare versions. Manual changes stay with their version. Only the version you accept changes the prompt.
+- Closing the dialog clears the proposal history. Changing the reference image or which segments are included also resets the proposals. This history is separate from [Undo and Redo](#undo-and-redo).
+
 ## Use a reference image
 
-With a vision-capable model, drop one JPEG, PNG, or WebP into the card or click the dropzone to browse.
+With a vision-capable model, drop one JPEG, PNG, or WebP into the card or click the dropzone to browse. You can also paste a copied image with **Ctrl/Cmd+V** while the instruction box or dropzone has focus. Pasting plain text into the instructions still works normally.
 
 - **Guide an edit:** Keep **Default** selected and try `Show this dog riding a skateboard. Describe its markings in detail.`
 - **Describe the image instead:** Select **Image-to-Text** and click **Describe Image**. Instructions are optional. Try `Replace the dog's black cap with a red one.` This mode replaces the positive prompt rather than editing it. Turn off automatic application to preview the description first.
