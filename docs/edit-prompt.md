@@ -1,0 +1,45 @@
+# Edit Prompt
+
+[All guides](../README.md#tool-guides) · [Edit Selection](edit-selection.md) · [Options](options.md)
+
+Open **Generate → Bottom Bar → Prompt Edit**. Use the **Edit prompt** card to change the positive prompt or create one from scratch. The result is text, not a generated image.
+
+## Rewrite or create a prompt
+
+1. Choose **Default** under **Edit System Prompt** to start.
+2. Enter a request in **Edit instructions**:
+   - With an existing prompt, try `Replace all mentions of roller skates with a skateboard.`
+   - With an empty positive prompt, try `Create a prompt about a dog riding a skateboard.`
+3. Click **Edit Prompt** or **Generate Prompt**, or press **Alt+Enter**.
+4. Compare **Original** and **Proposed**. Red indicates deletions and green indicates additions. Press **Enter** while **Accept** is focused to apply the result. **Regenerate** retries from the original. **Cancel**, **Escape**, or clicking outside the dialog keeps the original and ignores outstanding replies.
+
+**Automatically apply edits** skips review for whole-prompt requests, including image descriptions. [Edit Selection](edit-selection.md) and [Edit Segments](segmentation.md#rewrite-several-segments) always require review.
+
+## Use a reference image
+
+With a vision-capable model, drop one JPEG, PNG, or WebP into the card or click the dropzone to browse.
+
+- **Guide an edit:** Keep **Default** selected and try `Show this dog riding a skateboard. Describe its markings in detail.`
+- **Describe the image instead:** Select **Image-to-Text** and click **Describe Image**. Instructions are optional. Try `Replace the dog's black cap with a red one.` This mode replaces the positive prompt rather than editing it. Turn off automatic application to preview the description first.
+
+The browser scales images larger than 1,000,000 pixels down proportionally without cropping. Smaller images and the original file stay unchanged. The reference is not attached to image generations or [inline suggestions](suggestions.md).
+
+## Swarm tags and sub-prompts
+
+By default, **Edit Prompt** changes only the global text before the first Swarm section, regardless of cursor position or selection. Enable **Process Sub-Prompts** to apply the same instructions independently to each nonempty section, including `<refiner>`, `<edit[0]>`, `<segment>`, `<segment:...>`, `<region:...>`, `<object:...>`, and `<video>`. Each additional section takes another model pass. You receive one combined result.
+
+Tags such as `<peignore:...>`, `<lora:...>`, and `<wd14tagger>` are not sections. The model does not see these tags or nested functions. Leading tags stay before the edited text. Other protected tags are reinserted unchanged after the edited text within their section. Untouched sections stay intact.
+
+This option does not affect **Edit Selection**, **Image-to-Text**, or the independent [segmentation setting](segmentation.md).
+
+## Undo and redo
+
+Use **Undo** and **Redo** on the card, or focus the positive prompt and press **Ctrl/Cmd+Z** to undo and **Ctrl/Cmd+Shift+Z** or **Ctrl+Y** to redo. Other fields keep their normal shortcuts.
+
+History keeps up to 100 changes until you reload or close the page. Continuous typing is grouped. Pasting, cutting, accepting suggestions, applying edits, and deleting segments create separate steps. Editing after Undo discards the redo branch. History restores text and highlights without calling the model, not images or settings.
+
+## If an edit doesn't finish
+
+Image generation interrupts editing. Submit again after generation finishes. Changing the prompt, edit instructions, shared settings, or reference also invalidates pending results. Moving the cursor, changing focus, or adjusting Suggestions does not.
+
+Instructions can contain up to 8192 characters. Manual edits have an 8192-token budget per pass, independent of suggestion length. Results over 8192 characters or with changed, missing, or reordered protected tags are rejected. Review the result for missed instructions or incomplete text.

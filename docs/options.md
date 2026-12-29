@@ -1,0 +1,58 @@
+# Options and presets
+
+[All guides](../README.md#tool-guides) · [Suggestions](suggestions.md)
+
+Open **Generate → Bottom Bar → Prompt Edit → Options**. **Parameters** applies to editing, segmentation, and suggestions. The **Suggestions** switch below it reveals [inline completion settings](suggestions.md) only when enabled.
+
+## Choose a model
+
+- **Same as the diffusion model** uses Swarm's loader, the selected checkpoint's text encoder, and enabled text encoder overrides. The encoder must support text generation. Ordinary CLIP-only encoders cannot generate text.
+- **Separate encoder:** Select a file under **Model** to work without a diffusion checkpoint. The list filters permitted filenames for `gemma`, `qwen`, or `ministral`. A matching name does not guarantee text generation or vision support.
+- **Encoder Type** applies only to separate encoders. **Auto** uses ComfyUI's default `stable_diffusion` loader mode for weight detection.
+- **Thinking** is off by default. Reasoning can consume part of the output budget.
+
+ComfyUI manages VRAM. Loading a different encoder may evict other models. Only one prediction or instruction-driven edit runs at a time per page.
+
+## Tune sampling
+
+Expand **Advanced Settings** to adjust sampling. The values still apply when collapsed.
+
+| Parameter | Default |
+| --- | ---: |
+| Temperature | 0.45 |
+| Top K | 40 |
+| Top P | 0.90 |
+| Min P | 0.05 |
+| Repetition Penalty | 1.05 |
+
+[Named suggestion presets](suggestions.md#suggestion-presets) override Temperature and Top P for inline completions only. Manual edits use a separate budget of 8192 tokens per pass.
+
+## Manage system prompts
+
+Choose the library for the task you want to change:
+
+| Dropdown | Location | Controls |
+| --- | --- | --- |
+| **Edit System Prompt** | Edit prompt | Whole-prompt, selection, and segment rewrites |
+| **Segmentation System Prompt** | Prompt Segmentation | Identification and classification of phrases |
+| **Suggestions System Prompt** | Options → Suggestions | Inline completions |
+
+Each library has its own read-only **Default**. **None** omits the system message, not task-specific instructions. The libraries are independent, so the same name can appear in different libraries.
+
+1. Click **Edit** beside the dropdown.
+2. Choose **Edit Copy** to customize a built-in or **New** to start blank.
+3. Enter a name and up to 8192 characters of instructions. Click **Save** to select the prompt.
+
+Change a custom prompt's name to rename it, or use **Delete** to remove it. Prompts are stored per SwarmUI user. Editing requires **[Prompt Edit] Edit System Prompts**.
+
+**Image-to-Text** is a read-only editing preset. Only the built-in accepts blank instructions for [image descriptions](edit-prompt.md#use-a-reference-image). If you previously used a built-in name, look for **Previous Default** or **Previous Image-to-Text**. Older free-text settings are not automatically saved to the library.
+
+## Save settings in a SwarmUI preset
+
+1. Open **Presets → Create New Preset** in SwarmUI.
+2. Expand **Prompt Edit** and select the **[PED]** parameters to save. You can include switches, model settings, system prompt names, and instruction fields.
+3. Remove `{value}` from an instruction field to replace existing instructions instead of appending to them. Save the preset.
+
+SwarmUI stores system prompt names, not copies of their text. Each request uses the latest saved version. **Edit Selection Instructions** and **Edit Segments Instructions** are independent. Each dialog remembers its last instructions even after **Cancel**.
+
+Settings follow Swarm's parameter memory period and are hidden from generation metadata. The two **Process Sub-Prompts** switches are remembered independently. Previews and [undo history](edit-prompt.md#undo-and-redo) stay local to the page.

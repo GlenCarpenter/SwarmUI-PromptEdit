@@ -1,0 +1,40 @@
+# Prompt Segmentation
+
+[All guides](../README.md#tool-guides) · [Edit Selection](edit-selection.md) · [Options](options.md)
+
+Click **Segment Prompt** in **Prompt Segmentation** to highlight editable phrases without changing the positive prompt. This runs the configured text model once, without images. Suggestions can stay off.
+
+By default, only the global prompt is analyzed. Enable **Process Sub-Prompts** here to include text after Swarm section markers in the same analysis. This is independent of the [Edit Prompt option](edit-prompt.md#swarm-tags-and-sub-prompts). Swarm tags and their contents are excluded from analysis.
+
+## Choose how to edit
+
+| Goal | Action | When the prompt changes |
+| --- | --- | --- |
+| Rewrite one phrase | Click a highlight or the pencil on a chip. | After you accept [Edit Selection](edit-selection.md). Other highlights shift with the text. |
+| Remove phrases quickly | Click chips on the card, then **Delete Selected**. | Immediately after cleanup, without review. |
+| Preview removals or reorganize the prompt | Open **Edit Segments**. | Only after you accept the rewrite. |
+
+**Alt+click** a highlight to place the cursor without opening a dialog. Hover over a chip to see its category.
+
+## Quick Delete
+
+Click one or more chips on the card. Selected chips darken and gain a white border. Click again to deselect. **Delete Selected** asks the model to smooth the wording in each affected Swarm section while keeping other details intact. One **Undo** restores the prompt and highlights.
+
+Enable **Re-segment after Quick Delete** to refresh highlights after a successful deletion that leaves a nonempty prompt. This costs one extra model pass and is off by default.
+
+## Rewrite several segments
+
+1. Click **Edit Segments**. All chips start active. Unlike the card, clicking a chip here toggles whether the phrase is included in the rewrite.
+2. Click any phrases to omit. They remain visible with a strikethrough on the chips and in **Original**. Click again to restore them. Inactive phrases and their labels are excluded from the model's input.
+3. Enter an instruction such as `Organize the prompt into Markdown headings by category.` If you excluded phrases, you can leave instructions blank to smooth the remaining wording.
+4. Click **Rewrite Segments** to preview. **Regenerate** keeps the exclusions. **Cancel** discards the draft. **Accept** applies the combined result in one undo step and clears highlights.
+
+Each highlighted Swarm section is rewritten independently using **Edit System Prompt** (or **Default** if **Image-to-Text** is selected). Unlabeled text stays in context, tags are protected, and sections without meaningful text skip generation.
+
+## Refresh or customize highlights
+
+**Clear Segments** removes highlights or discards a pending analysis without changing the prompt. Typing directly in the prompt also clears the analysis. Click **Segment Prompt** to refresh it.
+
+Use **Segmentation System Prompt → Edit** to [customize the instructions](options.md#manage-system-prompts). Keep the legend's category names: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, and Other.
+
+Phrases are matched in reading order, ignoring case but preserving the original text. Ambiguous or rewritten phrases may remain unhighlighted. If results are missing, try **Default** and a model that follows JSON instructions. The prompt limit is 8192 characters.
