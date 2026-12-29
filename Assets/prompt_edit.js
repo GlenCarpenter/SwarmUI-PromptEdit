@@ -503,10 +503,7 @@ class PromptEditor {
                     this.discardPromptEdit('Prompt edit discarded because the reference image changed.');
                 }
             });
-            this.editInstruction.addEventListener('input', () => {
-                this.discardPromptEdit('Prompt edit discarded because edit instructions changed.');
-                this.updateEditControls();
-            });
+            this.editInstruction.addEventListener('input', () => this.updateEditControls());
             window.addEventListener('keydown', e => {
                 if ((e.target != this.editInstruction && e.target != this.review.instruction) || document.activeElement != e.target
                     || e.key != 'Enter' || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.isComposing) {
@@ -722,8 +719,7 @@ class PromptEditor {
 
     promptEditIsCurrent() {
         return this.promptEdit && this.editPanel.isConnected && num_waiting_gens == 0
-            && this.promptEdit.original == this.box.value
-            && (!!this.promptEdit.selection || !!this.promptEdit.segments || this.promptEdit.instruction == this.editInstruction.value.trim());
+            && this.promptEdit.original == this.box.value;
     }
 
     reportEditError(error) {

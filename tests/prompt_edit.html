@@ -436,9 +436,16 @@ async function run() {
     button.click();
     submitSelection('Change dog to cat.');
     const paragraph = requests.shift();
+    const nextSelectionDraft = review.querySelector('textarea');
+    nextSelectionDraft.focus();
+    nextSelectionDraft.value = 'Add a second cat.';
+    triggerChangeFor(nextSelectionDraft);
+    check(!nextSelectionDraft.disabled && reviewSubmit.disabled && !requests.length, 'allow drafting but not submitting while editing a selection');
     check(paragraph.input.selected === 'Red dog\n' && !JSON.stringify(paragraph.input).includes('skateboard'),
         'the model never receives the second paragraph');
     paragraph.reply({ completion: 'Red cat' });
+    check(nextSelectionDraft.value === 'Add a second cat.' && document.activeElement === nextSelectionDraft && !apply.hidden,
+        'show the submitted selection result without interrupting the next draft');
     check(edited.textContent === 'Red cat\n', 'preserve selected line break');
     check(review.querySelector('.pp-candidates').hidden, 'new review starts without prior candidates');
     editProposal.click();
@@ -685,14 +692,15 @@ async function run() {
     document.removeEventListener('keydown', globalShortcut, true);
     const automaticResult = replacement + '\nBackground: a colorful bedroom.';
     check(generations.length === 1, 'no additional images when generation is off');
+    instruction('Change the lighting.');
     generateAfterEdit.click();
     requests.shift().reply({ completion: automaticResult });
     check(generations.length === 2 && generations[1].prompt === automaticResult, 'automatic application starts generation');
     generateAfterEdit.click();
     imageJobs(0);
     await wait();
-    check(box.value === automaticResult && edited.hidden && apply.hidden && !submit.disabled,
-        'automatic application replaces the whole prompt without a preview');
+    check(box.value === automaticResult && edited.hidden && apply.hidden && !submit.disabled && editInstruction.value === 'Change the lighting.',
+        'automatic application replaces the whole prompt without overwriting the next draft');
     const staleEdit = startPromptEdit();
     edit(replacement + '\nUser changes.', 0);
     staleEdit.reply({ completion: replacement + '\nOutdated background.' });
@@ -701,9 +709,15 @@ async function run() {
     autoApply.click();
     const changedInstructions = startPromptEdit();
     instruction('Add a colorful bedroom background.');
-    changedInstructions.fail('obsolete edit failure');
-    check(group.checked && !errors.length && edited.hidden, 'instruction changes invalidate even late errors');
+    changedInstructions.reply({ completion: replacement + '\nNew lighting.' });
+    check(review.open && !apply.hidden && !requests.length, 'typing the next draft keeps the submitted result reviewable');
+    reviewSubmit.click();
+    const retryOriginal = requests.shift();
+    check(retryOriginal.input.editInstruction === 'Change the lighting.', 'regenerate with submitted instructions, not the draft');
+    retryOriginal.reply({ completion: replacement + '\nSoft lighting.' });
+    reviewCancel.click();
     const changedSettings = startPromptEdit();
+    check(changedSettings.input.editInstruction === 'Add a colorful bedroom background.', 'the next submission uses the prepared draft');
     document.getElementById('input_pedmodel').dispatchEvent(new Event('change'));
     changedSettings.reply({ completion: 'obsolete settings' });
     check(edited.hidden && editStatus.textContent.includes('settings changed'), 'shared model changes invalidate edits');

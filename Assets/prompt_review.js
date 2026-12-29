@@ -204,8 +204,11 @@ class PromptEditReview {
                 this.instructionParam.value = this.instruction.value;
                 triggerChangeFor(this.instructionParam);
             }
-            editor.promptEdit.completion = null;
-            this.render(editor.promptEdit);
+            let edit = editor.promptEdit;
+            if (!edit.pending && !edit.running) {
+                this.submit.disabled = this.accept.disabled || !this.canSubmit(edit);
+                this.submit.textContent = edit.segments ? 'Rewrite Segments' : 'Edit Selection';
+            }
         };
         this.reference = editor.bindReferenceImage(dialog.querySelector('#pp_selection_reference'), this.instruction, () => this.invalidate(editor.promptEdit));
         this.reference.container.title = 'Replacing or removing this reference affects only this selection, not the Edit prompt card.';
@@ -313,7 +316,6 @@ class PromptEditReview {
         this.instruction.placeholder = edit.segments
             ? 'Remove the background, or organize the prompt into Markdown headings by category.'
             : 'Describe the change, then press Alt+Enter.';
-        this.instruction.disabled = busy;
         this.reference.container.hidden = !selection;
         this.reference.drop.disabled = this.reference.remove.disabled = busy;
         let retrySelection = selection && !busy && !ready && message;
@@ -362,6 +364,9 @@ class PromptEditReview {
             }
         }
         this.segmentList.nextElementSibling.hidden = !edit.segments?.every(s => s.removed);
+        if (interactive && document.activeElement === this.instruction && this.instruction.value.trim() !== edit.instruction) {
+            return;
+        }
         if (ready) {
             this.accept.focus();
         }

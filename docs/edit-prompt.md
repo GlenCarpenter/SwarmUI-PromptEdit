@@ -50,6 +50,8 @@ History keeps up to 100 changes until you reload or close the page. Continuous t
 
 ## If an edit doesn't finish
 
-Image generation interrupts editing. Submit again after generation finishes. Changing the prompt, edit instructions, shared settings, or reference also invalidates pending results. Moving the cursor, changing focus, or adjusting Suggestions does not.
+You can draft your next instructions while an edit is running. The current request uses the instructions you submitted, even if it is waiting for another request to finish. The next draft stays in the box until you submit it yourself. **Regenerate** in a whole-prompt review reuses the original instructions.
+
+Image generation interrupts editing. Submit again after generation finishes. Changing the positive prompt, shared settings, or reference also invalidates pending results. Moving the cursor, changing focus, or adjusting Suggestions does not.
 
 Instructions can contain up to 8192 characters. Manual edits have an 8192-token budget per pass, independent of suggestion length. Results over 8192 characters or with changed, missing, or reordered protected tags are rejected. Review the result for missed instructions or incomplete text.
