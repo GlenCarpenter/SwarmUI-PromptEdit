@@ -349,7 +349,7 @@ button.prompt-predict-preview:disabled {
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 0.625rem;
-    padding: 0;
+    padding: 0 0 var(--pp-clipped, 0px);
     max-width: 128rem;
     margin-inline: 0 auto;
 }
@@ -375,7 +375,15 @@ button.prompt-predict-preview:disabled {
         grid-template-columns: var(--pp-options-width) minmax(19rem, 1fr) minmax(39rem, 1.95fr);
     }
 }
-@container prompt-edit (38rem <= width < 54rem) or (min-width: 77rem) {
+@container prompt-edit (54rem <= width < 77rem) {
+    #Prompt-Edit-Tab #input_group_content_promptedit:has(.pp-segment-list:not(:empty)) {
+        grid-template-columns: var(--pp-options-width) minmax(0, 1fr);
+    }
+    .pp-segment-group:has(.pp-segment-list:not(:empty)) {
+        grid-column: 1 / -1;
+    }
+}
+@container prompt-edit (min-width: 38rem) {
     .pp-segment-group:has(.pp-segment-list:not(:empty)) {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
         column-gap: 1rem;

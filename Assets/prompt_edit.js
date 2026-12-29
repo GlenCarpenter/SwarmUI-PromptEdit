@@ -12,6 +12,18 @@ function addPromptEditTab() {
     getRequiredElementById('t2i_bottom_bar_content').append(tab);
     genTabLayout.managedTabs.push(new MovableGenTab(item.firstElementChild, genTabLayout));
 
+    // Wrapped Swarm tab headers can push the bottom of the scroll pane below the viewport.
+    const fitTab = () => {
+        const bounds = tab.getBoundingClientRect();
+        const clipped = tab.scrollHeight > tab.clientHeight
+            ? Math.max(0, Math.min(bounds.height, bounds.bottom - window.innerHeight)) : 0;
+        tab.style.setProperty('--pp-clipped', `${clipped}px`);
+    };
+    const tabObserver = new ResizeObserver(fitTab);
+    tabObserver.observe(tab);
+    tabObserver.observe(getRequiredElementById('bottombartabcollection'));
+    window.addEventListener('resize', fitTab);
+
     // A parameter rebuild replaces the sidebar, but not the bottom bar. Retire the old
     // controls before Swarm binds the new inputs and the preset editors look up their IDs.
     hideParamCallbacks.push(groups => {

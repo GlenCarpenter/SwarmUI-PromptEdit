@@ -186,7 +186,7 @@ async function run() {
     const segmentPrompt = document.getElementById('input_pedsegmentationsystemprompt');
     check(segmentationCard.querySelector('select') === segmentPrompt && segmentPrompt.value === 'Default',
         'segmentation uses the native Swarm system prompt dropdown');
-    check([...tab.querySelectorAll('.pp-section')].every(card => card.querySelector('small')?.textContent.trim())
+    check([...tab.querySelectorAll('.pp-section')].every(card => card.querySelector('small:not([role=status])')?.textContent.trim())
         && group.closest('.pp-section').contains(tab.querySelector('#input_pedsuggestionsadditionalinstructions')), 'explain each card and keep suggestion instructions beside the switch');
     check(group.checked && group.closest('.pp-section').contains(tab.querySelector('#input_pedsuggestionssystemprompt'))
         && suggestionSettings.contains(tab.querySelector('#input_pedsuggestionspreset')) && parameters.querySelector('select').id === 'input_pedmodel',
@@ -1216,17 +1216,25 @@ async function run() {
         'exclude visible text independently of dialogue with identical wording');
     reviewCancel.click();
     edit('dog '.repeat(199), 0);
+    tab.style.width = '58rem';
+    tab.style.height = '11rem';
+    segment.focus();
     segment.click();
     requests.shift().reply({ segments: Array.from({ length: 100 }, (_, i) =>
         ({ start: i * 4, end: i === 99 ? box.value.length - 1 : i * 4 + 3, category: 'Character' })) });
     const phraseList = segmentCard.querySelector('.pp-segment-list');
+    check(phraseList.getBoundingClientRect().top < tab.getBoundingClientRect().bottom
+        && resultsCard.getBoundingClientRect().top >= tab.getBoundingClientRect().top - 1,
+        'bring new results into view in a shallow Swarm panel');
+    tab.style.height = '';
+    tab.style.width = '';
     check(resultsCard.contains(phraseList) && resultsCard.contains(cardFilters) && resultsCard.contains(deleteSelected),
         'group segment search, deletion and chips in a dedicated column');
     const layoutCards = [optionsCard, editCard, segmentationCard];
     const grid = tab.querySelector('.input-group-content');
     const suggestionsOn = group.checked;
     group.checked = advanced.open = true;
-    for (const [width, columns] of [[18, 1], [39, 2], [55, 3], [78, 3], [100, 3], [160, 3]]) {
+    for (const [width, columns] of [[18, 1], [39, 2], [55, 2], [78, 3], [100, 3], [160, 3]]) {
         tab.style.width = `${width}rem`;
         check(optionsCard.getBoundingClientRect().left === grid.parentElement.getBoundingClientRect().left,
             `keep the cards left-aligned at ${width}rem`);

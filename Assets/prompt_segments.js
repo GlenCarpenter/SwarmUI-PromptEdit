@@ -92,6 +92,13 @@ class PromptSegmentation {
         this.card.innerHTML = `
             <h6>Prompt Segmentation</h6>
             <section class="pp-segment-controls">
+                <div class="pp-prompt-toolbar">
+                    <button type="button" class="basic-button" id="pp_segment">Segment Prompt</button>
+                    <button type="button" class="basic-button" id="pp_edit_segments"
+                        title="Ask the model to rewrite sections using their highlighted phrases and categories. Review before applying.">Edit Segments</button>
+                    <button type="button" class="basic-button" id="pp_clear_segments">Clear Segments</button>
+                </div>
+                <small role="status" aria-live="polite"></small>
                 <small>Click a category to select matching chips. Click a highlight to edit or Alt-click to place the cursor.</small>
                 <div class="pp-segment-key"></div>
                 <label title="Include the text after Swarm section markers. Tags themselves are always skipped.">
@@ -101,13 +108,6 @@ class PromptSegmentation {
                     <input type="checkbox" id="pp_resegment_after_delete" autocomplete="off"> Re-segment after Quick Delete
                 </label>
                 <div class="pp-segmentation-prompt"></div>
-                <div class="pp-prompt-toolbar">
-                    <button type="button" class="basic-button" id="pp_segment">Segment Prompt</button>
-                    <button type="button" class="basic-button" id="pp_edit_segments"
-                        title="Ask the model to rewrite sections using their highlighted phrases and categories. Review before applying.">Edit Segments</button>
-                    <button type="button" class="basic-button" id="pp_clear_segments">Clear Segments</button>
-                </div>
-                <small role="status" aria-live="polite"></small>
             </section>
             <section class="pp-segment-results">
                 <div class="pp-prompt-toolbar pp-segment-header">
@@ -115,8 +115,7 @@ class PromptSegmentation {
                     <button type="button" class="basic-button" id="pp_delete_selected" hidden disabled
                         title="Quick Delete selected phrases and apply the cleanup without review.">Delete Selected</button>
                 </div>
-                <small>Click chips to select for deletion or use the pencil to edit.</small>
-                <div class="pp-segment-list"></div>
+                <div class="pp-segment-list" aria-label="Select phrases for deletion or use the pencil to edit" role="group"></div>
             </section>`;
         this.run = this.card.querySelector('#pp_segment');
         this.edit = this.card.querySelector('#pp_edit_segments');
@@ -351,6 +350,15 @@ class PromptSegmentation {
                 }
                 else {
                     this.show(data.segments);
+                    const tab = this.card.closest('#Prompt-Edit-Tab');
+                    if (this.ranges.length && !this.afterDelete && tab?.clientHeight
+                        && (document.activeElement === document.body || this.card.contains(document.activeElement))) {
+                        const panel = tab.getBoundingClientRect();
+                        const results = this.list.parentElement.getBoundingClientRect();
+                        if (results.top < panel.top || this.list.firstElementChild.getBoundingClientRect().bottom > Math.min(panel.bottom, window.innerHeight)) {
+                            tab.scrollTop += results.top - panel.top;
+                        }
+                    }
                 }
             }
             editor.request();
