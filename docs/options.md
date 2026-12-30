@@ -59,7 +59,7 @@ Each library has its own read-only **Default**. **None** omits the system messag
 
 Change a custom prompt's name to rename it, or use **Delete** to remove it. Prompts are stored per SwarmUI user. Editing requires **[Prompt Edit] Edit System Prompts**.
 
-**Image-to-Text** is a read-only editing preset. Only the built-in accepts blank instructions for [image descriptions](edit-prompt.md#use-a-reference-image). If you previously used a built-in name, look for **Previous Default** or **Previous Image-to-Text**. Older free-text settings are not automatically saved to the library.
+**Image-to-Text** is a read-only editing preset. Whole-prompt requests with a reference image accept blank instructions with any selected Edit System Prompt; see [reference images](edit-prompt.md#use-a-reference-image). If you previously used a built-in name, look for **Previous Default** or **Previous Image-to-Text**. Older free-text settings are not automatically saved to the library.
 
 ## Save settings in a SwarmUI preset
 
