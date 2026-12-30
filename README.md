@@ -2,6 +2,23 @@
 
 Write and revise SwarmUI's positive prompt using natural-language instructions, reference images, highlighted phrases, or inline suggestions. Prompt Edit runs on your configured ComfyUI backend. No separate LLM server is required.
 
+## What does this do?
+
+Text-to-image models use a **text encoder** to turn your prompt into numerical representations that guide image generation. Some newer models use a **large language model (LLM)** or **vision-language model (VLM)** for this job. When that encoder also supports text generation, it can do more than interpret your prompt: it can help write and revise it.
+
+Prompt Edit brings that capability directly into SwarmUI, using your configured ComfyUI backend. Instead of rewriting a long prompt by hand or copying it into a separate chat application, describe the change you want in plain language. The model uses your instructions and the existing prompt to propose new wording.
+
+You can:
+
+- **Start from an idea.** Enter `a dog riding a skateboard` and generate a complete positive prompt from scratch.
+- **Develop the scene through edits.** Ask for sunglasses, a different character, or warmer lighting without having to rewrite the whole description yourself.
+- **Remove and add details together.** Use segmentation to exclude specific phrases you no longer want, then provide instructions for their replacement in the same rewrite.
+- **Use a reference image.** With a vision-capable model, describe an image or use it to guide changes to your prompt.
+
+The goal is not simply to make prompts longer. It is to make them easier to build, revise, and control. By default, whole-prompt edits show a highlighted diff so you can inspect what changed, adjust the proposal, and accept or cancel it. **These are edits to the prompt, not to image pixels.** Generate a new image from the accepted text to see the result.
+
+Not every text encoder supports this. Ordinary CLIP-only encoders cannot generate text. You can reuse the diffusion model's encoder when it is compatible, or [choose a separate text-generation-capable encoder](docs/options.md#choose-a-model). A vision-capable model is only needed for features that use image input.
+
 ## Setup
 
 1. Install this folder under `SwarmUI/src/Extensions/SwarmUI-PromptEdit`. Restart SwarmUI with recompilation and reload the browser.
