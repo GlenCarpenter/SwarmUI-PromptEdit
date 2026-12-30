@@ -514,14 +514,15 @@ public class PromptEditExtension : Extension
         [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With pedsuggestionsuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For segment edits, pass editsegments as ordered ranges with optional removed:true to exclude a phrase from model context.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
-        [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses pededitsystemprompt and an 8192-token budget.")] string editInstruction = "",
+        [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses pededitsystemprompt and an 8192-token budget. Optional for whole-prompt requests with editing:true and a reference image.")] string editInstruction = "",
         [API.APIParameter("Include Swarm sub-prompts in an edit or segmentation.")] bool processSubPrompts = false,
         [API.APIParameter("Request text-only segmentation using the selected pedsegmentationsystemprompt name. Returns UTF-16 ranges with exclusive ends.")] bool segmenting = false,
-        [API.APIParameter("Optional unique ID for cancelling this request.")] string requestId = "")
+        [API.APIParameter("Optional unique ID for cancelling this request.")] string requestId = "",
+        [API.APIParameter("Use edit mode even without edit instructions. Requires a reference image when instructions are empty; the selected Edit System Prompt directs the request.")] bool editing = false)
     {
         if (requestId == "")
         {
-            return await RunRequest(session, context, raw, selected, after, editInstruction, processSubPrompts, segmenting, CancellationToken.None);
+            return await RunRequest(session, context, raw, selected, after, editInstruction, processSubPrompts, segmenting, CancellationToken.None, editing);
         }
         if (!Guid.TryParse(requestId, out Guid id))
         {
@@ -537,7 +538,7 @@ public class PromptEditExtension : Extension
         }
         try
         {
-            return await RunRequest(session, context, raw, selected, after, editInstruction, processSubPrompts, segmenting, stop.Token);
+            return await RunRequest(session, context, raw, selected, after, editInstruction, processSubPrompts, segmenting, stop.Token, editing);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -553,7 +554,7 @@ public class PromptEditExtension : Extension
     }
 
     private Task<JObject> RunRequest(Session session, string context, JObject raw, string selected, string after,
-        string editInstruction, bool processSubPrompts, bool segmenting, CancellationToken cancellation)
+        string editInstruction, bool processSubPrompts, bool segmenting, CancellationToken cancellation, bool editing)
     {
         if (raw.TryGetValue("editsegments", out JToken ranges))
         {
@@ -567,27 +568,27 @@ public class PromptEditExtension : Extension
         }
         if (segmenting)
         {
-            if (string.IsNullOrWhiteSpace(context) || context.Length > 8192 || selected != "" || after != "" || editInstruction != "")
+            if (string.IsNullOrWhiteSpace(context) || context.Length > 8192 || selected != "" || after != "" || editInstruction != "" || editing)
             {
                 return Task.FromResult(new JObject { ["error"] = "Provide only the prompt to segment, up to 8192 characters." });
             }
             return SegmentPrompt(context, processSubPrompts, text => Complete(session, text, raw, "", "", "", cancellation, segmentationSource: context));
         }
-        if (!string.IsNullOrWhiteSpace(editInstruction) && selected == "" && after == ""
+        if ((editing || !string.IsNullOrWhiteSpace(editInstruction)) && selected == "" && after == ""
             && context is { Length: <= 8192 })
         {
             bool createNew = raw.Value<bool>("pedcreatenewprompt");
             if (context.Contains('<'))
             {
                 return EditSections(context, processSubPrompts && raw["pededitsystemprompt"]?.ToString() != ImageToText,
-                    (text, _) => Complete(session, text, raw, "", "", editInstruction, cancellation), createNew: createNew);
+                    (text, _) => Complete(session, text, raw, "", "", editInstruction, cancellation, editing: editing), createNew: createNew);
             }
             if (createNew)
             {
                 context = "";
             }
         }
-        return Complete(session, context, raw, selected, after, editInstruction, cancellation);
+        return Complete(session, context, raw, selected, after, editInstruction, cancellation, editing: editing);
     }
 
     private static bool IsPromptSection(string tag)
@@ -1028,7 +1029,7 @@ public class PromptEditExtension : Extension
     }
 
     private async Task<JObject> Complete(Session session, string context, JObject raw, string selected, string after, string editInstruction,
-        CancellationToken cancellation, string segmentationSource = null, JArray editSegments = null)
+        CancellationToken cancellation, string segmentationSource = null, JArray editSegments = null, bool editing = false)
     {
         cancellation.ThrowIfCancellationRequested();
         bool segmenting = segmentationSource is not null;
@@ -1084,7 +1085,8 @@ public class PromptEditExtension : Extension
             {
                 return new() { ["error"] = "Enter edit instructions of 1 to 8192 characters." };
             }
-            bool editing = editInstruction.Length > 0;
+            editing |= editInstruction.Length > 0;
+            bool imageOnly = editing && editInstruction.Length == 0;
             if (context is null || selected is null || after is null || (!segmenting && (long)context.Length + selected.Length + after.Length > 8192)
                 || (!editing && string.IsNullOrWhiteSpace(context) && string.IsNullOrWhiteSpace(selected) && string.IsNullOrWhiteSpace(after)))
             {
@@ -1092,6 +1094,10 @@ public class PromptEditExtension : Extension
             }
             bool selectionEdit = editing && selected.Length > 0;
             bool creating = editing && !selectionEdit && string.IsNullOrWhiteSpace(context);
+            if (selectionEdit && imageOnly)
+            {
+                return new() { ["error"] = "Enter edit instructions to rewrite selected text." };
+            }
             if (editing && !selectionEdit && after.Length > 0)
             {
                 return new() { ["error"] = "Full prompt editing requires the entire prompt in context." };
@@ -1165,9 +1171,10 @@ public class PromptEditExtension : Extension
                 context = new JObject { ["selected"] = selected,
                     ["edit_instruction"] = editInstruction }.ToString(Newtonsoft.Json.Formatting.None);
             }
-            else if (describing)
+            else if (describing || imageOnly)
             {
-                context = editInstruction;
+                // Let the selected system prompt direct image-only requests, keeping existing text only for edits.
+                context = describing || creating ? editInstruction : context;
             }
             else if (creating)
             {
@@ -1198,7 +1205,11 @@ public class PromptEditExtension : Extension
             {
                 return new() { ["error"] = "Image-to-Text requires a reference image." };
             }
-            if (imageCount > 0 && !describing)
+            if (imageOnly && imageCount == 0)
+            {
+                return new() { ["error"] = "Enter edit instructions or add a reference image." };
+            }
+            if (imageCount > 0 && !describing && !imageOnly)
             {
                 guidance += creating
                     ? "\nUse the reference images to describe the visible distinguishing features of the requested subjects accurately, placing them in the requested scene rather than simply captioning the images."

@@ -716,10 +716,11 @@ class PromptEditor {
             this.editSubmit.textContent = action;
         }
         setPromptEditBusy(this.editStatus, !!(this.promptEdit?.pending || this.promptEdit?.running));
-        let ready = this.describingImage ? this.reference.image : this.editInstruction.value.trim();
+        let ready = this.reference.image || (!this.describingImage && this.editInstruction.value.trim());
         this.editSubmit.disabled = !!this.promptEdit?.segments || !!this.promptEdit?.selection || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
+            : this.reference.image ? 'Optional: add instructions, or use the system prompt and reference image.'
             : creating ? 'Describe the new prompt to create.' : 'Describe the changes to make.';
     }
 
@@ -853,8 +854,8 @@ class PromptEditor {
             return;
         }
         let instruction = this.editInstruction.value.trim();
-        if ((!instruction && !this.describingImage) || instruction.length > 8192 || this.box.value.length > 8192) {
-            showError('Enter instructions. The prompt and instructions can each contain up to 8192 characters.');
+        if ((!instruction && !this.reference.image) || instruction.length > 8192 || this.box.value.length > 8192) {
+            showError('Enter instructions or add a reference image. The prompt and instructions can each contain up to 8192 characters.');
             return;
         }
         const input = this.predictionInput(showError);
@@ -957,8 +958,7 @@ class PromptEditor {
             original = edit.original.slice(start, end);
             input.selected = original;
         }
-        let editInstruction = edit.instruction || 'Describe the reference image in detail.';
-        this.sendManualRequest(edit, { ...input, context, editInstruction }, data => {
+        this.sendManualRequest(edit, { ...input, context, editInstruction: edit.instruction, editing: true }, data => {
             this.busy = false;
             edit.running = false;
             this.syncGeneration();

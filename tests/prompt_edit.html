@@ -1060,15 +1060,58 @@ async function run() {
     check(box.value === 'A white dog outdoors.' && drop.querySelector('img').src === mainImage
         && !selectionDrop.querySelector('img').hasAttribute('src'), 'accept only the selection and clear its temporary reference');
     edit('  ', 0);
+    instruction(' \n ');
+    check(!submit.disabled && submit.textContent === 'Generate Prompt', 'image alone enables normal prompt generation');
+    const imageOnly = startPromptEdit();
+    check(imageOnly.input.editing && imageOnly.input.editInstruction === '' && imageOnly.input.context.trim() === ''
+        && imageOnly.input.pededitsystemprompt === editSystemPrompt.value && imageOnly.input.promptimages[0] === mainImage,
+        'use the selected system prompt and reference without injecting default edit instructions');
+    imageOnly.reply({ completion: 'A dog beside a lake.' });
+    reviewSubmit.click();
+    const imageOnlyRetry = requests.shift();
+    check(imageOnlyRetry.input.editing && imageOnlyRetry.input.editInstruction === '' && imageOnlyRetry.input.promptimages[0] === mainImage,
+        'regenerate image-only prompts without adding instructions');
+    imageOnlyRetry.reply({ completion: 'A dog beneath a tree.' });
+    apply.click();
+    check(box.value === 'A dog beneath a tree.', 'apply an image-only generated prompt');
+    edit(sections, 0);
     instruction('');
-    check(submit.disabled, 'image alone does not submit in normal edit mode');
+    const imageOnlyEdit = startPromptEdit();
+    check(imageOnlyEdit.input.editing && imageOnlyEdit.input.editInstruction === '' && imageOnlyEdit.input.context === sections
+        && submit.textContent.includes('Edit Prompt'), 'retain existing text and tags for image-only editing');
+    imageOnlyEdit.reply({ completion: sections.replace('A woman.', 'A dog.') });
+    apply.click();
+    check(box.value === sections.replace('A woman.', 'A dog.'), 'preserve tags when accepting image-only edits');
+    edit('An old scene.', 0);
+    createNew.click();
+    imageJobs(1);
+    submit.click();
+    createNew.click();
+    remove.click();
+    check(submit.disabled && !requests.length, 'removing the only input disables new submissions without losing queued edits');
+    imageJobs(0);
+    await wait();
+    const queuedImageOnly = requests.shift();
+    check(queuedImageOnly.input.editing && queuedImageOnly.input.editInstruction === '' && queuedImageOnly.input.context === ''
+        && queuedImageOnly.input.pedcreatenewprompt && queuedImageOnly.input.promptimages[0] === mainImage,
+        'queued image-only creation keeps its reference and creation mode without the old text');
+    queuedImageOnly.reply({ completion: 'A dog in a meadow.' });
+    apply.click();
+    check(box.value === 'A dog in a meadow.', 'apply queued image-only creation');
+    pasteImage(editInstruction, new File([png], 'dog.png', { type: 'image/png' }));
+    check(submit.disabled, 'wait for an image-only reference to decode');
+    for (let i = 0; i < 30 && submit.disabled; i++) {
+        await wait();
+    }
+    check(!submit.disabled, 'enable image-only submission after decoding');
+    edit('  ', 0);
     editSystemPrompt.value = 'Image-to-Text';
     triggerChangeFor(editSystemPrompt);
     const describe = startPromptEdit();
     check(submit.textContent.includes('Describe Image'), 'name the image description action');
     check(subPrompts.disabled && !describe.input.processSubPrompts, 'image descriptions do not repeat for sub-prompts');
     check(describe.input.pededitsystemprompt === 'Image-to-Text' && describe.input.promptimages.length === 1
-        && describe.input.editInstruction.includes('Describe') && describe.input.context === '', 'image-only description request');
+        && describe.input.editing && describe.input.editInstruction === '' && describe.input.context === '', 'image-only description request');
     describe.reply({ completion: 'A dog sits in the foreground.' });
     check(!edited.hidden && box.value === '  ' && selectionDrop.parentElement.hidden, 'whole prompt reviews hide the selection dropzone');
     reviewCancel.click();

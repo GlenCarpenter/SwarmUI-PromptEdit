@@ -37,6 +37,7 @@ While an edit or segmentation request is running, the status shows elapsed time 
 
 With a vision-capable model, drop one JPEG, PNG, or WebP into the card or click the dropzone to browse. You can also paste a copied image with **Ctrl/Cmd+V** while the instruction box or dropzone has focus. Pasting plain text into the instructions still works normally.
 
+- **Use the image as input:** Leave **Edit instructions** empty and click **Generate Prompt** or **Edit Prompt**. The selected **Edit System Prompt** directs the request; no default edit instructions are added. An existing positive prompt is included for editing. To use just the system prompt and image, leave the positive prompt empty or check **Create new prompt**.
 - **Guide an edit:** Keep **Default** selected and try `Show this dog riding a skateboard. Describe its markings in detail.`
 - **Describe the image instead:** Select **Image-to-Text** and click **Describe Image**. Instructions are optional. Try `Replace the dog's black cap with a red one.` This mode replaces the positive prompt rather than editing it. Turn off automatic application to preview the description first.
 
