@@ -350,6 +350,11 @@ class PromptSegmentation {
                 }
                 else {
                     this.show(data.segments);
+                    if (data.partial) {
+                        this.status.textContent = this.ranges.length
+                            ? `Partial results: ${this.ranges.length} segments. The model repeated itself.`
+                            : 'The model repeated itself without usable segments. Try a different model or segmentation prompt.';
+                    }
                     const tab = this.card.closest('#Prompt-Edit-Tab');
                     if (this.ranges.length && !this.afterDelete && tab?.clientHeight
                         && (document.activeElement === document.body || this.card.contains(document.activeElement))) {
@@ -382,11 +387,12 @@ class PromptSegmentation {
         this.list.replaceChildren();
         this.ranges = [];
         for (let item of Array.isArray(segments) ? segments : []) {
-            if (!item || !this.categories.has(item.category) || !Number.isInteger(item.start) || !Number.isInteger(item.end)
+            if (!item || !Number.isInteger(item.start) || !Number.isInteger(item.end)
                 || item.start < cursor || item.end <= item.start || item.end > this.original.length) {
                 continue;
             }
-            let { start, end, category } = item;
+            let { start, end } = item;
+            const category = this.categories.has(item.category) ? item.category : 'Other';
             let text = this.original.slice(start, end);
             if (!text.trim() || /[<>]/.test(text)) {
                 continue;

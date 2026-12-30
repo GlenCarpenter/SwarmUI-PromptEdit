@@ -47,6 +47,8 @@ Each highlighted Swarm section is rewritten independently using **Edit System Pr
 
 Use **Segmentation System Prompt → Edit** to [customize the instructions](options.md#manage-system-prompts). Keep the legend's category names: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Text, Dialogue, and Other.
 
+**Character** includes physical traits such as hair, eyes, and fur. If a model labels these **Appearance**, Prompt Edit maps them to **Character**. Category names ignore capitalization and surrounding spaces. Unknown, missing, or invalid labels become **Other**.
+
 The default instructions distinguish words the viewer sees from words the viewer hears:
 
 - **Text** (lime green): visible writing, typography, signage, labels, subtitles, and speech bubbles. Example: `a sign reading "OPEN"`.
@@ -54,4 +56,6 @@ The default instructions distinguish words the viewer sees from words the viewer
 
 In **Edit Segments**, try `Translate the signs into French but leave the dialogue unchanged.` If you use a saved custom segmentation prompt, add both categories to its instructions or switch to **Default**.
 
-Phrases are matched in reading order, ignoring case but preserving the original text. Ambiguous or rewritten phrases may remain unhighlighted. If results are missing, try **Default** and a model that follows JSON instructions. The prompt limit is 8192 characters.
+Phrases are matched in reading order, ignoring case but preserving the original text. If a model groups phrases by category instead, Prompt Edit also recovers unique matches that don't overlap other highlights. Ambiguous or rewritten phrases may remain unhighlighted. If results are missing, try **Default** and a model that follows JSON instructions. The prompt limit is 8192 characters.
+
+**Partial results** means the model started repeating a block of phrases beyond the occurrences in your prompt. Prompt Edit stops the segmentation request when it detects this in streamed output and keeps usable highlights. Backends without streaming are checked when generation finishes. Review the highlights before editing, or try another model and run **Segment Prompt** again.

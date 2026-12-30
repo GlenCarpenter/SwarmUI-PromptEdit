@@ -1026,13 +1026,15 @@ async function run() {
     segment.click();
     const allSegments = requests.shift();
     check(allSegments.input.processSubPrompts, 'include Swarm sub-prompts on request');
-    allSegments.reply({ segments: [
+    allSegments.reply({ partial: true, segments: [
         { start: 0, end: 5, category: 'Character' },
         { start: 2, end: 10, category: 'Objects' },
         { start: 6, end: 10, category: 'Action' },
         { start: 11, end: 23, category: 'Other' },
         { start: scene.indexOf('sunlight'), end: scene.length, category: 'Lighting' }
     ] });
+    check(segmentStatus.textContent.includes('Partial results: 3') && !segment.disabled && !segmentStatus.dataset.elapsed,
+        'flag recovered segments and finish the request after a model loop');
     check(layer.textContent === scene && !layer.hidden && layer.children.length === 3 && box.value === scene
         && layer.children[0].style.backgroundColor !== layer.children[1].style.backgroundColor,
         'show distinct non-overlapping highlights without changing the prompt or marking tags');
@@ -1372,7 +1374,8 @@ async function run() {
     tab.style.width = '';
     edit('Only phrase', 0);
     segment.click();
-    requests.shift().reply({ segments: [{ start: 0, end: 11, category: 'Other' }] });
+    requests.shift().reply({ segments: [{ start: 0, end: 11, category: 'Mood' }] });
+    check(phraseList.firstElementChild?.dataset.category === 'Other', 'keep unknown categories as Other');
     editSegments.click();
     referenceList.querySelector('button').click();
     check(referenceList.offsetHeight > 0 && !referenceList.nextElementSibling.hidden, 'all inactive chips remain available to restore');
