@@ -4,6 +4,8 @@
 
 Open **Generate → Bottom Bar → Prompt Edit**. Use the **Edit prompt** card to change the positive prompt or create one from scratch. The result is text, not a generated image.
 
+For a complete illustrated walkthrough, follow the [step-by-step tutorial](tutorial.md).
+
 ## Rewrite or create a prompt
 
 1. Choose **Default** under **Edit System Prompt** to start.
