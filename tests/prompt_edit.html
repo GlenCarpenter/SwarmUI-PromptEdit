@@ -147,6 +147,12 @@ function edit(value, start, end = start) {
 function key(key) {
     box.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 }
+function expectCancel(job) {
+    const cancel = requests.shift();
+    check(cancel?.api === 'PromptPredictCancel' && job.input.requestId && cancel.input.requestId === job.input.requestId,
+        'cancel only the submitted request');
+    cancel.reply({ cancelled: true });
+}
 async function run() {
     const groups = { promptedit: { visible: 0 } };
     hideParamCallbacks.forEach(step => step(groups));
@@ -165,6 +171,10 @@ async function run() {
     check(document.getElementById('input_pedtopk').value === '33' && !getCookie('lastparam_input_pptopk'),
         'migrate remembered PP settings to the PED controls');
     const [optionsCard, editCard, segmentationCard] = tab.querySelectorAll('.pp-section');
+    const discard = document.getElementById('pp_edit_discard');
+    check(optionsCard.querySelector('h6').nextElementSibling === undo.parentElement
+        && undo.nextElementSibling === redo && redo.nextElementSibling === discard && !discard.hidden && discard.disabled,
+        'keep Undo, Redo and idle Cancel together at the top of Options');
     const resultsCard = segmentationCard.querySelector('.pp-segment-results');
     const segmentControls = segmentationCard.querySelector('.pp-segment-controls');
     const suggestionSettings = optionsCard.querySelector('#pp_suggestion_settings');
@@ -526,6 +536,7 @@ async function run() {
     submitSelection('Change the article');
     const cancelledSelection = requests.shift();
     review.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expectCancel(cancelledSelection);
     cancelledSelection.reply({ completion: 'the' });
     check(!review.open && box.value === 'a coast', 'Escape cancels a pending selection without accepting a late reply');
 
@@ -637,7 +648,6 @@ async function run() {
     const autoApply = document.getElementById('pp_edit_auto_apply');
     const subPrompts = document.getElementById('pp_edit_sub_prompts');
     const submit = document.getElementById('pp_edit_submit');
-    const discard = document.getElementById('pp_edit_discard');
     const editStatus = document.getElementById('pp_edit_status');
     const nativeEdit = document.getElementById('input_pededitinstructions');
     nativeEdit.value = 'Preset instructions';
@@ -668,7 +678,7 @@ async function run() {
         && !('pedsegmentationsystemprompt' in named.input), 'capture typed instructions without sending unrelated drafts');
     check(!subPrompts.checked && !named.input.processSubPrompts, 'sub-prompts are preserved by default');
     submit.click();
-    check(!requests.length && submit.disabled && !discard.hidden, 'prevent duplicate submissions while editing');
+    check(!requests.length && submit.disabled && !discard.disabled, 'prevent duplicate submissions while editing');
     check(named.input.context === original && named.input.editInstruction === editInstruction.value
         && !named.input.selected && !named.input.after, 'edit the whole multiline prompt including tags, not the selection');
     check(named.input.pedmodel === 'test' && !named.input.pedsuggestionsuseimages && !named.input.promptimages
@@ -676,7 +686,7 @@ async function run() {
     document.querySelector('#alt_prompt_image_area img').dataset.filedata = 'inputs/new.png';
     await wait();
     document.getElementById('input_pedsuggestionsuseimages').click();
-    check(!discard.hidden, 'changing suggestion attachments or the image switch preserves pending edits');
+    check(!discard.disabled, 'changing suggestion attachments or the image switch preserves pending edits');
     check(named.input.pededitsystemprompt === 'Scene Edits' && named.input.pedsuggestionssystemprompt === 'Brief', 'send independent edit system prompt selection');
     named.reply({ completion: replacement });
     check(!group.checked, 'manual submissions work without enabling suggestions');
@@ -709,6 +719,7 @@ async function run() {
     check(regenerated.input.context === replacement && regenerated.input.editInstruction === background.input.editInstruction,
         'full regeneration uses the original prompt and instructions');
     review.click();
+    expectCancel(regenerated);
     regenerated.reply({ completion: replacement + '\nStale.' });
     check(!review.open, 'backdrop cancellation ignores regeneration reply');
     check(box.value === replacement && edited.hidden && !submit.disabled, 'Discard leaves the prompt unchanged');
@@ -760,13 +771,17 @@ async function run() {
     const changedSettings = startPromptEdit();
     check(changedSettings.input.editInstruction === 'Add a colorful bedroom background.', 'the next submission uses the prepared draft');
     document.getElementById('input_pedmodel').dispatchEvent(new Event('change'));
-    changedSettings.reply({ completion: 'obsolete settings' });
-    check(edited.hidden && editStatus.textContent.includes('settings changed'), 'shared model changes invalidate edits');
+    changedSettings.reply({ completion: replacement });
+    check(review.open && edited.textContent === replacement, 'shared model changes preserve edits');
+    triggerChangeFor(temperature);
+    check(review.open && !apply.hidden, 'sampling changes preserve an open review');
+    reviewCancel.click();
     const changedEditSystem = startPromptEdit();
     editSystemPrompt.value = 'None';
     triggerChangeFor(editSystemPrompt);
-    changedEditSystem.reply({ completion: 'obsolete edit system prompt' });
-    check(edited.hidden, 'changing edit system prompt invalidates in-flight edit');
+    changedEditSystem.reply({ completion: replacement });
+    check(review.open && !apply.hidden, 'changing edit system prompt preserves in-flight edit');
+    reviewCancel.click();
     const noEditSystem = startPromptEdit();
     check(noEditSystem.input.pededitsystemprompt === 'None' && noEditSystem.input.pedsuggestionssystemprompt === 'Brief', 'omit editing system independently');
     noEditSystem.reply({ interrupted: true });
@@ -785,6 +800,8 @@ async function run() {
     check(group.checked && errors.shift() === 'edit backend failure' && !submit.disabled, 'manual failures report errors and allow retry');
     const cancelled = startPromptEdit();
     discard.click();
+    expectCancel(cancelled);
+    check(discard.disabled && !discard.hidden, 'Cancel stays visible and disables after cancelling');
     const nextOriginal = box.value;
     submit.click();
     check(!requests.length, 'new edit queues behind a discarded in-flight job');
@@ -820,8 +837,14 @@ async function run() {
     editInstruction.focus();
     submit.click();
     check(!requests.length, 'manual edit waits for an in-flight automatic suggestion');
+    const queuedTemperature = temperature.value;
+    temperature.value = '0.99';
+    triggerChangeFor(temperature);
     automatic.reply({ completion: 'at sunset' });
-    check(requests.length === 1 && requests[0].input.context === 'A woman.', 'manual request follows suggestion without changing prompt');
+    check(requests.length === 1 && requests[0].input.context === 'A woman.'
+        && Number(requests[0].input.pedtemperature) === Number(queuedTemperature), 'queued edit keeps the settings from submission');
+    temperature.value = queuedTemperature;
+    triggerChangeFor(temperature);
     requests.shift().reply({ completion: 'Susan.' });
     check(box.value === 'A woman.' && edited.textContent === 'Susan.', 'queued manual request previews normally');
     imageJobs(1);
@@ -843,9 +866,10 @@ async function run() {
     reviewCancel.click();
     const rebuilding = startPromptEdit();
     postParamBuildSteps.forEach(step => step());
-    rebuilding.reply({ completion: 'Obsolete after rebuild.' });
-    check(edited.hidden && document.querySelectorAll('#pp_edit_panel').length === 1
-        && editInstruction.value === 'Add a colorful bedroom background.', 'rebuild invalidates result but preserves instruction draft');
+    rebuilding.reply({ completion: 'Result after rebuild.' });
+    check(review.open && edited.textContent === 'Result after rebuild.' && document.querySelectorAll('#pp_edit_panel').length === 1
+        && editInstruction.value === 'Add a colorful bedroom background.', 'rebuild preserves result and instruction draft');
+    reviewCancel.click();
     edit('x'.repeat(8193), 0);
     submit.click();
     check(!requests.length && errors.shift()?.includes('8192'), 'reject oversized original prompt before a request');
@@ -1021,14 +1045,23 @@ async function run() {
         && globalSegments.input.pedsegmentationsystemprompt === 'Brief' && !('segmentationPrompt' in globalSegments.input)
         && !globalSegments.input.processSubPrompts && !globalSegments.input.pedsuggestionsuseimages && !globalSegments.input.promptimages,
         'segmentation uses a dedicated text-only request, global by default');
-    clearSegments.click();
+    check(!discard.disabled, 'Options Cancel is available while segmenting');
+    submit.click();
+    check(submit.disabled && !requests.length, 'edit queues behind segmentation');
+    discard.click();
+    expectCancel(globalSegments);
     check(!segmentStatus.dataset.elapsed, 'stop the elapsed timer on cancellation');
     globalSegments.reply({ segments: [{ start: 0, end: 5, category: 'Character' }] });
-    check(layer.hidden && box.value === scene, 'clearing pending segmentation ignores the late result');
+    check(layer.hidden && box.value === scene && !requests.length && !submit.disabled, 'cancel clears the queued edit and ignores late segmentation');
     segmentCard.querySelector('#pp_segment_subprompts').click();
     segment.click();
     const allSegments = requests.shift();
     check(allSegments.input.processSubPrompts, 'include Swarm sub-prompts on request');
+    triggerChangeFor(model);
+    triggerChangeFor(segmentPrompt);
+    triggerChangeFor(segmentCard.querySelector('#pp_segment_subprompts'));
+    postParamBuildSteps.forEach(step => step());
+    check(segment.disabled && !discard.disabled && !requests.length, 'preserve active segmentation across settings and rebinding');
     allSegments.reply({ partial: true, segments: [
         { start: 0, end: 5, category: 'Character' },
         { start: 2, end: 10, category: 'Objects' },
@@ -1243,8 +1276,10 @@ async function run() {
     check(review.querySelector('textarea').value === 'Organize into Markdown.', 'restore segment instructions independently');
     referenceList.firstElementChild.querySelector('button').click();
     submitSelection('Remove the background.');
+    const cancelledBatch = requests.shift();
     reviewCancel.click();
-    requests.shift().reply({ completion: markdown });
+    expectCancel(cancelledBatch);
+    cancelledBatch.reply({ completion: markdown });
     check(box.value === beforeBatch && !review.open && layer.children.length === 3, 'cancel discards staged removals without losing highlights');
     clearSegments.click();
     check(layer.hidden && !layer.textContent && box.value.includes('A kitten'), 'clear highlights without changing prompt text');

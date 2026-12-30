@@ -52,7 +52,7 @@ This option does not affect **Edit Selection**, **Image-to-Text**, or the indepe
 
 ## Undo and redo
 
-Use **Undo** and **Redo** on the card, or focus the positive prompt and press **Ctrl/Cmd+Z** to undo and **Ctrl/Cmd+Shift+Z** or **Ctrl+Y** to redo. Other fields keep their normal shortcuts.
+Use **Undo** and **Redo** at the top of **Options**, or focus the positive prompt and press **Ctrl/Cmd+Z** to undo and **Ctrl/Cmd+Shift+Z** or **Ctrl+Y** to redo. Other fields keep their normal shortcuts.
 
 History keeps up to 100 changes until you reload or close the page. Continuous typing is grouped. Pasting, cutting, accepting suggestions, applying edits, and deleting segments create separate steps. Editing after Undo discards the redo branch. History restores text and highlights without calling the model, not images or settings.
 

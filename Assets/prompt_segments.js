@@ -140,7 +140,6 @@ class PromptSegmentation {
             }
             this.update();
         });
-        this.include.onchange = () => this.clear();
         this.run.onclick = () => this.start();
         this.edit.onclick = () => {
             this.update();
@@ -152,7 +151,7 @@ class PromptSegmentation {
             editor.review.render(editor.promptEdit);
             editor.updateEditControls();
         };
-        this.clearButton.onclick = () => this.clear();
+        this.clearButton.onclick = () => this.cancel();
         this.layer = createDiv(null, 'pp-segment-layer');
         this.layer.setAttribute('aria-hidden', 'true');
         this.layer.hidden = true;
@@ -244,7 +243,7 @@ class PromptSegmentation {
             instruction: 'One or more phrases were already removed. Fix only the grammar, punctuation and transitions needed after deletion. Keep all remaining details, wording, order and formatting unchanged wherever possible.'
         };
         this.editor.updateEditControls();
-        this.editor.request();
+        this.editor.queuePromptEdit();
     }
 
     snapshot() {
@@ -255,6 +254,11 @@ class PromptSegmentation {
         if (this.original === this.editor.box.value && this.ranges.includes(range)) {
             this.editor.openSelection(range.start, range.end);
         }
+    }
+
+    cancel() {
+        this.editor.cancelRequest(this.job);
+        this.clear(this.job || this.waitingAfterDelete ? 'Segmentation cancelled.' : '');
     }
 
     clear(message = '') {
@@ -307,6 +311,9 @@ class PromptSegmentation {
             this.deleteSelected.textContent = label;
         }
         this.clearButton.disabled = !this.job && !this.waitingAfterDelete && !this.ranges.length;
+        if (this.editor.editDiscard) {
+            this.editor.editDiscard.disabled = !this.job && !this.waitingAfterDelete && !this.editor.promptEdit;
+        }
     }
 
     start(afterDelete = false) {
@@ -326,7 +333,11 @@ class PromptSegmentation {
             this.update();
             return;
         }
-        this.job = { context: text, segmenting: true, pedsegmentationsystemprompt: choice, processSubPrompts: this.include.checked };
+        const input = this.editor.predictionInput(error => this.clear(error));
+        if (!input) {
+            return;
+        }
+        this.job = { ...input, context: text, segmenting: true, pedsegmentationsystemprompt: choice, processSubPrompts: this.include.checked };
         this.update();
         this.editor.request();
     }
@@ -334,10 +345,6 @@ class PromptSegmentation {
     request() {
         let editor = this.editor;
         let job = this.job;
-        let input = editor.predictionInput(error => this.clear(error));
-        if (!input) {
-            return;
-        }
         editor.busy = true;
         this.status.textContent = this.afterDelete ? 'Re-segmenting after Quick Delete...' : 'Segmenting prompt...';
         let finish = (data, error) => {
@@ -368,8 +375,8 @@ class PromptSegmentation {
             }
             editor.request();
         };
-        genericRequest('PromptPredictComplete', { ...input, pedsuggestionsuseimages: false, ...job },
-            data => finish(data), 0, error => finish(null, error));
+        editor.sendManualRequest(job, { ...job, pedsuggestionsuseimages: false },
+            data => finish(data), error => finish(null, error));
     }
 
     static highlight(text, color) {

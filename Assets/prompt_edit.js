@@ -207,12 +207,8 @@ class PromptEditor {
             this.syncGeneration();
         });
         this.onSuggestionChange = () => this.clear();
-        this.onSettingChange = event => {
+        this.onSettingChange = () => {
             this.clear();
-            if (this.segmentation.job && !this.samplingControls.has(event.target.id)) {
-                this.segmentation.clear('Settings changed. Segment again to retry.');
-            }
-            this.discardPromptEdit('Prompt edit discarded because settings changed.');
             this.syncGeneration();
         };
         this.imageObserver = new MutationObserver(() => {
@@ -278,8 +274,6 @@ class PromptEditor {
     /** Reconnect to the group when Swarm rebuilds the parameter panel. */
     bindSettings() {
         this.clear();
-        this.segmentation.clear();
-        this.discardPromptEdit('Prompt edit discarded because the parameter panel was rebuilt.');
         this.imageObserver.disconnect();
         let panel = document.getElementById('input_group_content_promptedit');
         if (!panel) {
@@ -293,7 +287,6 @@ class PromptEditor {
         this.bindCardParameters(params);
         document.getElementById('input_pedsuggestionsadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
-        this.samplingControls = new Set(['input_pedthinking', 'input_pedtemperature', 'input_pedtopk', 'input_pedtopp', 'input_pedminp', 'input_pedrepetitionpenalty']);
         for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
             let suggestionOnly = ['pedsuggestionspreset', 'pedsuggestionssystemprompt', 'pedsuggestionsadditionalinstructions', 'pedsuggestionstypingdelayms', 'pedsuggestionsmaxtokens', 'pedsuggestionsuseimages'].includes(id);
             document.getElementById(`input_${id}`)?.addEventListener('change', suggestionOnly ? this.onSuggestionChange : this.onSettingChange);
@@ -366,6 +359,9 @@ class PromptEditor {
         for (let [id, field] of cards) {
             let native = getRequiredElementById(`input_${id}`);
             native.closest('.auto-input').hidden = true;
+            if (this.review.dialog.open && this.review.instructionParam?.id === native.id) {
+                this.review.instructionParam = native;
+            }
             if (!field) {
                 continue;
             }
@@ -412,6 +408,20 @@ class PromptEditor {
             };
             let options = addCard('Options');
             options.classList.add('pp-options');
+            if (!this.toolbar) {
+                this.toolbar = createDiv(null, 'pp-prompt-toolbar');
+                this.toolbar.innerHTML = `
+                    <button type="button" class="basic-button" id="pp_undo" title="Undo a positive prompt change (Ctrl/Cmd+Z)">Undo</button>
+                    <button type="button" class="basic-button" id="pp_redo" title="Redo a positive prompt change (Ctrl/Cmd+Shift+Z or Ctrl+Y)">Redo</button>
+                    <button type="button" class="basic-button" id="pp_edit_discard" title="Cancel pending edits and segmentation" disabled>Cancel</button>`;
+                this.undo = this.toolbar.querySelector('#pp_undo');
+                this.redo = this.toolbar.querySelector('#pp_redo');
+                this.undo.onclick = () => this.history.move(-1);
+                this.redo.onclick = () => this.history.move(1);
+                this.editDiscard = this.toolbar.querySelector('#pp_edit_discard');
+                this.editDiscard.onclick = () => this.cancelRequests();
+            }
+            options.append(this.toolbar);
             let parameters = document.createElement('strong');
             parameters.textContent = translate('Parameters');
             options.append(parameters);
@@ -443,7 +453,6 @@ class PromptEditor {
             this.segmentation.promptContainer.replaceChildren();
             this.addParameterControls(panel, this.segmentation.promptContainer, ['pedsegmentationsystemprompt'], displayNames);
             this.segmentation.systemPrompt = this.segmentation.promptContainer.querySelector('select');
-            this.segmentation.systemPrompt.addEventListener('change', () => this.segmentation.clear());
             panel.append(this.segmentation.card);
         }
         this.buildEditControls(panel.querySelector('.pp-editor'));
@@ -496,9 +505,6 @@ class PromptEditor {
                 </div>
                 <div class="pp-prompt-toolbar">
                     <button type="button" class="basic-button" id="pp_edit_submit">Edit Prompt</button>
-                    <button type="button" class="basic-button" id="pp_edit_discard" hidden>Cancel</button>
-                    <button type="button" class="basic-button" id="pp_undo" title="Undo a positive prompt change (Ctrl/Cmd+Z)">Undo</button>
-                    <button type="button" class="basic-button" id="pp_redo" title="Redo a positive prompt change (Ctrl/Cmd+Shift+Z or Ctrl+Y)">Redo</button>
                 </div>
                 <span id="pp_edit_status" role="status" aria-live="polite"></span>`;
             this.editInstruction = this.editPanel.querySelector('#pp_edit_instruction');
@@ -507,13 +513,8 @@ class PromptEditor {
             this.editSubPrompts = this.editPanel.querySelector('#pp_edit_sub_prompts');
             this.editAutoApply = this.editPanel.querySelector('#pp_edit_auto_apply');
             this.editSubmit = this.editPanel.querySelector('#pp_edit_submit');
-            this.undo = this.editPanel.querySelector('#pp_undo');
-            this.redo = this.editPanel.querySelector('#pp_redo');
-            this.undo.onclick = () => this.history.move(-1);
-            this.redo.onclick = () => this.history.move(1);
             this.review = new PromptEditReview(this);
             this.favorites = new InstructionFavorites(this.editInstruction, this.review.instruction);
-            this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
             this.reference = this.bindReferenceImage(this.editPanel.querySelector('#pp_reference'), this.editInstruction, () => {
                 if (!this.promptEdit?.selection) {
@@ -533,7 +534,6 @@ class PromptEditor {
                 }
             }, true);
             this.editSubmit.addEventListener('click', () => this.submitPromptEdit());
-            this.editDiscard.addEventListener('click', () => this.discardPromptEdit('Prompt edit discarded.'));
         }
         section.append(this.editPanel);
         this.history.update();
@@ -719,7 +719,37 @@ class PromptEditor {
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
             : creating ? 'Describe the new prompt to create.' : 'Describe the changes to make.';
-        this.editDiscard.hidden = !this.promptEdit || this.review.dialog.open;
+    }
+
+    sendManualRequest(job, input, success, failure) {
+        job.requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+        genericRequest('PromptPredictComplete', { ...input, requestId: job.requestId }, data => {
+            delete job.requestId;
+            success(data);
+        }, 0, error => {
+            delete job.requestId;
+            failure(error);
+        });
+    }
+
+    cancelRequest(job) {
+        if (job?.requestId) {
+            genericRequest('PromptPredictCancel', { requestId: job.requestId }, () => {}, 0, showError);
+        }
+    }
+
+    cancelEdit() {
+        this.cancelRequest(this.promptEdit);
+        this.discardPromptEdit('Prompt edit cancelled.');
+    }
+
+    cancelRequests() {
+        if (this.segmentation.job || this.segmentation.waitingAfterDelete) {
+            this.segmentation.cancel();
+        }
+        if (this.promptEdit) {
+            this.cancelEdit();
+        }
     }
 
     discardPromptEdit(message) {
@@ -770,7 +800,7 @@ class PromptEditor {
         edit.pending = true;
         edit.completion = null;
         this.review.render(edit, edit.segments ? 'Rewriting segments...' : edit.selection ? 'Editing selection...' : 'Regenerating prompt...');
-        this.request();
+        this.queuePromptEdit();
     }
 
     submitPromptEdit() {
@@ -783,10 +813,11 @@ class PromptEditor {
             return;
         }
         this.clear();
-        this.promptEdit = { original: this.box.value, instruction, pending: true, createNew: this.createNewPrompt.checked && !this.describingImage };
+        this.promptEdit = { original: this.box.value, instruction, pending: true, createNew: this.createNewPrompt.checked && !this.describingImage,
+            autoApply: this.editAutoApply.checked, processSubPrompts: this.editSubPrompts.checked };
         this.editStatus.textContent = 'Waiting for the current suggestion...';
         this.updateEditControls();
-        this.request();
+        this.queuePromptEdit();
     }
 
     promptTags(value) {
@@ -813,22 +844,27 @@ class PromptEditor {
         return '';
     }
 
+    queuePromptEdit() {
+        const input = this.predictionInput(error => this.reportEditError(error));
+        if (input) {
+            this.promptEdit.input = input;
+            this.request();
+        }
+    }
+
     requestPromptEdit() {
         let edit = this.promptEdit;
         if (!this.promptEditIsCurrent()) {
             this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
             return;
         }
-        let input = this.predictionInput(error => this.reportEditError(error));
-        if (!input) {
-            return;
-        }
+        let input = edit.input;
         let image = edit.segments ? null : (edit.selection ? this.review.reference : this.reference).image;
         input.pedsuggestionsuseimages = !!image;
         if (image) {
             input.promptimages = [image.data];
         }
-        let describing = !edit.selection && !edit.segments && this.describingImage;
+        let describing = !edit.selection && !edit.segments && input.pededitsystemprompt === 'Image-to-Text';
         if (describing && !image) {
             this.reportEditError('Image-to-Text requires a reference image.');
             return;
@@ -849,7 +885,7 @@ class PromptEditor {
         else if (edit.createNew) {
             input.pedcreatenewprompt = true;
         }
-        else if (!edit.selection && !describing && this.editSubPrompts.checked) {
+        else if (!edit.selection && !describing && edit.processSubPrompts) {
             input.processSubPrompts = true;
         }
         let original = edit.original;
@@ -859,7 +895,7 @@ class PromptEditor {
             input.selected = original;
         }
         let editInstruction = edit.instruction || 'Describe the reference image in detail.';
-        genericRequest('PromptPredictComplete', { ...input, context, editInstruction }, data => {
+        this.sendManualRequest(edit, { ...input, context, editInstruction }, data => {
             this.busy = false;
             edit.running = false;
             this.syncGeneration();
@@ -891,7 +927,7 @@ class PromptEditor {
                     }
                     else {
                         edit.completion = text;
-                        if (edit.quickDelete || (!edit.selection && !edit.segments && this.editAutoApply.checked)) {
+                        if (edit.quickDelete || edit.autoApply) {
                             this.applyPromptEdit();
                         }
                         else {
@@ -906,7 +942,7 @@ class PromptEditor {
                 this.discardPromptEdit('Prompt edit is no longer current. Submit again.');
             }
             this.request();
-        }, 0, error => {
+        }, error => {
             this.busy = false;
             this.syncGeneration();
             if (this.promptEdit == edit && this.promptEditIsCurrent()) {

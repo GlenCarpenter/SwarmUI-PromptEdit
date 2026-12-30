@@ -198,7 +198,7 @@ class PromptEditReview {
             candidate.text = edit.completion = error ? this.proposal.defaultValue : text;
         };
         this.result.hidden = this.accept.hidden = true;
-        let cancel = () => editor.discardPromptEdit('Prompt edit cancelled.');
+        let cancel = () => editor.cancelEdit();
         dialog.querySelector('#pp_review_cancel').onclick = cancel;
         dialog.addEventListener('keydown', e => {
             if (e.key == 'Escape' && !e.isComposing) {

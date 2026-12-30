@@ -4,6 +4,12 @@
 
 Open **Generate → Bottom Bar → Prompt Edit → Options**. **Parameters** applies to editing, segmentation, and suggestions. The **Suggestions** switch below it reveals [inline completion settings](suggestions.md) only when enabled.
 
+## Prompt controls
+
+**Undo** and **Redo** navigate [positive prompt history](edit-prompt.md#undo-and-redo). **Cancel** stops queued edits and segmentation, requests interruption of active text generation, and ignores late results. It does not interrupt image generation or inline suggestions. Use the dialog's **Cancel** button when reviewing an edit.
+
+Changing model, sampling, or system prompt settings does not discard a submitted edit or segmentation. New requests use the updated settings. Changing the positive prompt still invalidates results based on the previous text.
+
 ## Generate image after edit
 
 Enable **Generate image after edit** under **Parameters** to start a SwarmUI generation with your current settings, including image count, whenever an edit is applied. This is off by default. It works with new prompts, whole-prompt edits (including automatic application), Edit Selection, Edit Segments, and Quick Delete.

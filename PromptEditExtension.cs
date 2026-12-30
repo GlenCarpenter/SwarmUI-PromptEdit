@@ -21,6 +21,7 @@ public class PromptEditExtension : Extension
     private const string UseModelEncoder = "default";
     private const string ProgressKey = "pp_text_progress";
     private static readonly ConditionalWeakTable<T2IParamInput, Action<string>> SegmentProgress = new();
+    private readonly Dictionary<(Session Session, Guid Id), CancellationTokenSource> activeRequests = [];
     private const string ImageToText = "Image-to-Text";
     private const string ImageToTextPrompt = """
         # ROLE
@@ -109,6 +110,7 @@ public class PromptEditExtension : Extension
         ScriptFiles.Add("Assets/system_prompts.js");
         StyleSheetFiles.Add("Assets/prompt_edit.css");
         API.RegisterAPICall(PromptPredictComplete, false, Permissions.BasicImageGeneration);
+        API.RegisterAPICall(PromptPredictCancel, false, Permissions.BasicImageGeneration);
         API.RegisterAPICall(PromptPredictListSystemPrompts, false, Permissions.BasicImageGeneration);
         API.RegisterAPICall(PromptPredictSaveSystemPrompt, true, EditPrompts);
         API.RegisterAPICall(PromptPredictDeleteSystemPrompt, true, EditPrompts);
@@ -491,15 +493,67 @@ public class PromptEditExtension : Extension
         return (parts.ToString(Newtonsoft.Json.Formatting.None), guidance);
     }
 
+    public Task<JObject> PromptPredictCancel(Session session,
+        [API.APIParameter("ID of the edit or segmentation request to cancel.")] string requestId)
+    {
+        if (!Guid.TryParse(requestId, out Guid id))
+        {
+            return Task.FromResult(new JObject { ["error"] = "Invalid Prompt Edit request ID." });
+        }
+        lock (activeRequests)
+        {
+            activeRequests.TryGetValue((session, id), out var stop);
+            stop?.Cancel();
+            return Task.FromResult(new JObject { ["cancelled"] = stop is not null });
+        }
+    }
+
     [API.APIDescription("Creates, edits or segments a prompt, or suggests an insertion or selection rewrite without generating an image.", "\"completion\": \"in soft morning light\", \"segments\": [{\"start\":0,\"end\":5,\"category\":\"Style\"}], \"generation_active\": true or \"interrupted\": true")]
-    public Task<JObject> PromptPredictComplete(Session session,
+    public async Task<JObject> PromptPredictComplete(Session session,
         [API.APIParameter("Plain prompt before an insertion or legacy rewrite, or the entire prompt including tags for a full edit. Leave empty for instruction-driven selection edits or prompt creation. The combined prompt limit is 8192 characters.")] string context,
         [API.APIParameter("Prompt Edit parameters by ID. The default encoder uses model and active Clip model overrides. With pedsuggestionsuseimages, accepts promptimages, initimage, videoendimage and textencodedimage. For segment edits, pass editsegments as ordered ranges with optional removed:true to exclude a phrase from model context.")] JObject raw,
         [API.APIParameter("Selected text to rewrite, empty for insertion.")] string selected = "",
         [API.APIParameter("Plain prompt after an insertion or legacy rewrite. Omit for instruction-driven edits.")] string after = "",
         [API.APIParameter("Instructions to edit selected text or the global prompt. Limited to 8192 characters. Uses pededitsystemprompt and an 8192-token budget.")] string editInstruction = "",
         [API.APIParameter("Include Swarm sub-prompts in an edit or segmentation.")] bool processSubPrompts = false,
-        [API.APIParameter("Request text-only segmentation using the selected pedsegmentationsystemprompt name. Returns UTF-16 ranges with exclusive ends.")] bool segmenting = false)
+        [API.APIParameter("Request text-only segmentation using the selected pedsegmentationsystemprompt name. Returns UTF-16 ranges with exclusive ends.")] bool segmenting = false,
+        [API.APIParameter("Optional unique ID for cancelling this request.")] string requestId = "")
+    {
+        if (requestId == "")
+        {
+            return await RunRequest(session, context, raw, selected, after, editInstruction, processSubPrompts, segmenting, CancellationToken.None);
+        }
+        if (!Guid.TryParse(requestId, out Guid id))
+        {
+            return new() { ["error"] = "Invalid Prompt Edit request ID." };
+        }
+        using CancellationTokenSource stop = new();
+        lock (activeRequests)
+        {
+            if (!activeRequests.TryAdd((session, id), stop))
+            {
+                return new() { ["error"] = "Duplicate Prompt Edit request ID." };
+            }
+        }
+        try
+        {
+            return await RunRequest(session, context, raw, selected, after, editInstruction, processSubPrompts, segmenting, stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return new() { ["interrupted"] = true };
+        }
+        finally
+        {
+            lock (activeRequests)
+            {
+                activeRequests.Remove((session, id));
+            }
+        }
+    }
+
+    private Task<JObject> RunRequest(Session session, string context, JObject raw, string selected, string after,
+        string editInstruction, bool processSubPrompts, bool segmenting, CancellationToken cancellation)
     {
         if (raw.TryGetValue("editsegments", out JToken ranges))
         {
@@ -509,7 +563,7 @@ public class PromptEditExtension : Extension
             {
                 return Task.FromResult(new JObject { ["error"] = "Provide the segmented prompt, its highlights and edit instructions (up to 8192 characters each)." });
             }
-            return EditSections(context, true, (text, labels) => Complete(session, text, raw, "", "", editInstruction, editSegments: labels), segments);
+            return EditSections(context, true, (text, labels) => Complete(session, text, raw, "", "", editInstruction, cancellation, editSegments: labels), segments);
         }
         if (segmenting)
         {
@@ -517,7 +571,7 @@ public class PromptEditExtension : Extension
             {
                 return Task.FromResult(new JObject { ["error"] = "Provide only the prompt to segment, up to 8192 characters." });
             }
-            return SegmentPrompt(context, processSubPrompts, text => Complete(session, text, raw, "", "", "", segmentationSource: context));
+            return SegmentPrompt(context, processSubPrompts, text => Complete(session, text, raw, "", "", "", cancellation, segmentationSource: context));
         }
         if (!string.IsNullOrWhiteSpace(editInstruction) && selected == "" && after == ""
             && context is { Length: <= 8192 })
@@ -526,14 +580,14 @@ public class PromptEditExtension : Extension
             if (context.Contains('<'))
             {
                 return EditSections(context, processSubPrompts && raw["pededitsystemprompt"]?.ToString() != ImageToText,
-                    (text, _) => Complete(session, text, raw, "", "", editInstruction), createNew: createNew);
+                    (text, _) => Complete(session, text, raw, "", "", editInstruction, cancellation), createNew: createNew);
             }
             if (createNew)
             {
                 context = "";
             }
         }
-        return Complete(session, context, raw, selected, after, editInstruction);
+        return Complete(session, context, raw, selected, after, editInstruction, cancellation);
     }
 
     private static bool IsPromptSection(string tag)
@@ -974,8 +1028,9 @@ public class PromptEditExtension : Extension
     }
 
     private async Task<JObject> Complete(Session session, string context, JObject raw, string selected, string after, string editInstruction,
-        string segmentationSource = null, JArray editSegments = null)
+        CancellationToken cancellation, string segmentationSource = null, JArray editSegments = null)
     {
+        cancellation.ThrowIfCancellationRequested();
         bool segmenting = segmentationSource is not null;
         if (!session.User.HasPermission(Permissions.ModelParams))
         {
@@ -1185,14 +1240,15 @@ public class PromptEditExtension : Extension
             }
             // Swarm counts images in WaitingGenerations through completion. Don't count our own text job as an image.
             using Session.GenClaim claim = session.Claim(backendWaits: 1);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(claim.InterruptToken, cancellation);
             using T2IBackendAccess access = await Program.Backends.GetNextT2IBackend(TimeSpan.FromSeconds(10), null, input,
-                filter: Compatible, session: session, cancel: claim.InterruptToken);
+                filter: Compatible, session: session, cancel: stop.Token);
             claim.Complete(backendWaits: 1);
             if (session.WaitingGenerations > 0)
             {
                 return new() { ["generation_active"] = true };
             }
-            if (claim.ShouldCancel || access is null)
+            if (cancellation.IsCancellationRequested || claim.ShouldCancel || access is null)
             {
                 return new() { ["interrupted"] = true };
             }
@@ -1264,7 +1320,6 @@ public class PromptEditExtension : Extension
                 return new() { ["generation_active"] = true };
             }
             claim.Extend(liveGens: 1);
-            using var stop = segmenting ? CancellationTokenSource.CreateLinkedTokenSource(claim.InterruptToken) : null;
             JArray recovered = null;
             if (segmenting)
             {
@@ -1289,13 +1344,13 @@ public class PromptEditExtension : Extension
             }
             try
             {
-                await backend.AwaitJobLive(graph.Workflow.ToString(), "0", _ => { }, input, stop?.Token ?? claim.InterruptToken);
+                await backend.AwaitJobLive(graph.Workflow.ToString(), "0", _ => { }, input, stop.Token);
             }
             finally
             {
                 SegmentProgress.Remove(input);
             }
-            if (claim.ShouldCancel)
+            if (cancellation.IsCancellationRequested || claim.ShouldCancel)
             {
                 return new() { ["interrupted"] = true };
             }
