@@ -58,8 +58,14 @@ History keeps up to 100 changes until you reload or close the page. Continuous t
 
 ## If an edit doesn't finish
 
-You can draft your next instructions while an edit is running. The current request uses the instructions you submitted, even if it is waiting for another request to finish. The next draft stays in the box until you submit it yourself. **Regenerate** in a whole-prompt review reuses the original instructions.
+## Queue whole-prompt edits
 
-Image generation interrupts editing. Submit again after generation finishes. Changing the positive prompt, shared settings, or reference also invalidates pending results. Moving the cursor, changing focus, or adjusting Suggestions does not.
+While images are generating or another edit is running, enter the next instruction and click the **Queue** button or press **Alt+Enter**. This also works for **Create new prompt** and **Describe Image**. Each submission keeps its own instructions, model settings, reference image and automatic-apply choice. Drafting alone does not queue anything.
+
+Edits run in order after image generation finishes. **Accept** applies the result before the next edit starts. **Cancel** in the review skips that result and continues from the unchanged prompt. **Regenerate** retries the current instruction before moving on. Automatic application advances without a review.
+
+This page includes pending edits in Swarm's generation and queue counts and the browser tab total. **Options → Cancel** clears the entire edit queue without interrupting image generation. Reloading the page loses pending edits.
+
+Changing the positive prompt manually clears pending edits so results cannot overwrite your changes. Changing settings or replacing the reference image affects future submissions only. Inline suggestions stay paused during image generation.
 
 Instructions can contain up to 8192 characters. Manual edits have an 8192-token budget per pass, independent of suggestion length. Results over 8192 characters or with changed, missing, or reordered protected tags are rejected. Review the result for missed instructions or incomplete text.

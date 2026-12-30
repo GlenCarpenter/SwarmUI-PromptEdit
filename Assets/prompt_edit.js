@@ -169,6 +169,7 @@ class PromptEditor {
         this.revision = 0;
         this.pending = false;
         this.busy = false;
+        this.editQueue = [];
         this.composing = false;
 
         this.preview = document.createElement('button');
@@ -192,7 +193,8 @@ class PromptEditor {
         this.history = new PromptEditHistory(this);
         this.box.addEventListener('focus', () => this.syncGeneration());
         this.statusObserver = new MutationObserver(() => this.syncGeneration());
-        this.statusObserver.observe(getRequiredElementById('num_jobs_span'), { childList: true });
+        this.jobs = getRequiredElementById('num_jobs_span');
+        this.statusObserver.observe(this.jobs, { childList: true });
         this.box.addEventListener('scroll', () => this.render());
         new ResizeObserver(() => this.render()).observe(this.box);
         this.suggestions = document.createElement('input');
@@ -516,11 +518,7 @@ class PromptEditor {
             this.review = new PromptEditReview(this);
             this.favorites = new InstructionFavorites(this.editInstruction, this.review.instruction);
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
-            this.reference = this.bindReferenceImage(this.editPanel.querySelector('#pp_reference'), this.editInstruction, () => {
-                if (!this.promptEdit?.selection) {
-                    this.discardPromptEdit('Prompt edit discarded because the reference image changed.');
-                }
-            });
+            this.reference = this.bindReferenceImage(this.editPanel.querySelector('#pp_reference'), this.editInstruction, () => this.updateEditControls());
             this.editInstruction.addEventListener('input', () => this.updateEditControls());
             window.addEventListener('keydown', e => {
                 if ((e.target != this.editInstruction && e.target != this.review.instruction) || document.activeElement != e.target
@@ -599,7 +597,7 @@ class PromptEditor {
             let image = files[0];
             if (files.length != 1 || !['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) {
                 file.value = '';
-                this.reportEditError('Choose one JPEG, PNG or WebP reference image.');
+                showError('Choose one JPEG, PNG or WebP reference image.');
                 return;
             }
             reference.set();
@@ -611,7 +609,7 @@ class PromptEditor {
                 if (reader == reference.reader) {
                     reference.set();
                     onChange();
-                    this.reportEditError('Could not read or resize the reference image.');
+                    showError('Could not read or resize the reference image.');
                 }
             };
             reader.onerror = fail;
@@ -670,7 +668,7 @@ class PromptEditor {
             return;
         }
         let { completion, selection, quickDelete } = this.promptEdit;
-        this.discardPromptEdit('Edited prompt applied.');
+        this.discardPromptEdit('Edited prompt applied.', true);
         this.replacePrompt(completion, selection?.start ?? 0, selection?.end ?? this.box.value.length, selection);
         if (this.generateAfterEdit.checked) {
             mainGenHandler.doGenerate();
@@ -683,6 +681,7 @@ class PromptEditor {
                 this.segmentation.status.textContent = 'Quick Delete applied. Use Undo to restore the original prompt.';
             }
         }
+        this.nextPromptEdit();
     }
 
     replacePrompt(text, start, end, selection) {
@@ -705,20 +704,59 @@ class PromptEditor {
         if (!this.editPanel) {
             return;
         }
-        this.editAutoApply.disabled = !!this.promptEdit;
-        this.createNewPrompt.disabled = !!this.promptEdit || this.describingImage;
-        this.editSubPrompts.disabled = !!this.promptEdit || this.describingImage || this.createNewPrompt.checked;
+        this.updateQueueTotals();
+        this.createNewPrompt.disabled = this.describingImage;
+        this.editSubPrompts.disabled = this.describingImage || this.createNewPrompt.checked;
         let creating = this.createNewPrompt.checked || !this.box.value.trim();
         let action = this.describingImage ? 'Describe Image' : creating ? 'Generate Prompt' : 'Edit Prompt';
+        if (this.promptEdit || num_waiting_gens > 0) {
+            action = `Queue: ${action}`;
+        }
         if (this.editSubmit.textContent !== action) {
             this.editSubmit.textContent = action;
         }
         setPromptEditBusy(this.editStatus, !!(this.promptEdit?.pending || this.promptEdit?.running));
         let ready = this.describingImage ? this.reference.image : this.editInstruction.value.trim();
-        this.editSubmit.disabled = num_waiting_gens > 0 || !!this.promptEdit || !!this.reference.reader || !ready;
+        this.editSubmit.disabled = !!this.promptEdit?.segments || !!this.promptEdit?.selection || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
             : creating ? 'Describe the new prompt to create.' : 'Describe the changes to make.';
+    }
+
+    // Only change the display: Swarm's image counters gate suggestions and image scheduling.
+    updateQueueTotals() {
+        const edit = this.promptEdit;
+        const whole = edit && !edit.selection && !edit.segments;
+        const pending = this.editQueue.length + (whole && edit.pending ? 1 : 0);
+        const total = pending + (whole && edit.running ? 1 : 0);
+        // Swarm's normal idle refresh can take a minute. Poll for image completion
+        // and the backend's own running count, which already includes active edits.
+        if (whole && (edit.running || edit.pending)) {
+            this.queuePoll ??= setInterval(reviseStatusBar, 2000);
+        }
+        else if (this.queuePoll) {
+            clearInterval(this.queuePoll);
+            this.queuePoll = null;
+        }
+        if (!total) {
+            if (this.queueDisplay) {
+                this.queueDisplay = null;
+                updateGenCount();
+            }
+            return;
+        }
+        const current = num_waiting_gens + total;
+        const queued = num_backends_waiting + pending;
+        const counts = currentGenString(current, num_models_loading, num_live_gens, queued);
+        if (this.queueDisplay?.counts === counts && this.queueDisplay.node === this.jobs.firstChild) {
+            return;
+        }
+        const suffix = this.jobs.lastChild?.nodeType === Node.TEXT_NODE ? this.jobs.lastChild.textContent : '';
+        this.jobs.innerHTML = counts;
+        this.jobs.append(suffix.includes('...') ? suffix.trimStart() : '...');
+        this.queueDisplay = { counts, node: this.jobs.firstChild };
+        const max = Math.max(current, num_models_loading, num_live_gens, queued);
+        setPageTitle(`(${max} ${generatingText.get()}) ${curAutoTitle}`);
     }
 
     sendManualRequest(job, input, success, failure) {
@@ -740,10 +778,12 @@ class PromptEditor {
 
     cancelEdit() {
         this.cancelRequest(this.promptEdit);
-        this.discardPromptEdit('Prompt edit cancelled.');
+        this.discardPromptEdit('Prompt edit cancelled.', true);
+        this.nextPromptEdit();
     }
 
     cancelRequests() {
+        this.editQueue.length = 0;
         if (this.segmentation.job || this.segmentation.waitingAfterDelete) {
             this.segmentation.cancel();
         }
@@ -752,8 +792,12 @@ class PromptEditor {
         }
     }
 
-    discardPromptEdit(message) {
+    discardPromptEdit(message, keepQueue = false) {
+        if (!keepQueue) {
+            this.editQueue.length = 0;
+        }
         if (this.promptEdit) {
+            clearTimeout(this.promptEdit.retryTimer);
             if (this.promptEdit.quickDelete) {
                 this.segmentation.status.textContent = message;
             }
@@ -765,7 +809,7 @@ class PromptEditor {
     }
 
     promptEditIsCurrent() {
-        return this.promptEdit && this.editPanel.isConnected && num_waiting_gens == 0
+        return this.promptEdit && this.editPanel.isConnected
             && this.promptEdit.original == this.box.value;
     }
 
@@ -777,9 +821,10 @@ class PromptEditor {
             this.review.render(this.promptEdit, error);
             return;
         }
-        this.discardPromptEdit(error);
+        this.discardPromptEdit(error, true);
         this.editStatus.textContent = error;
         showError(error);
+        this.nextPromptEdit();
     }
 
     submitReview() {
@@ -804,20 +849,37 @@ class PromptEditor {
     }
 
     submitPromptEdit() {
-        if (!this.editPanel.isConnected || num_waiting_gens > 0 || this.promptEdit) {
+        if (!this.editPanel.isConnected || this.editSubmit.disabled) {
             return;
         }
         let instruction = this.editInstruction.value.trim();
         if ((!instruction && !this.describingImage) || instruction.length > 8192 || this.box.value.length > 8192) {
-            this.reportEditError('Enter instructions. The prompt and instructions can each contain up to 8192 characters.');
+            showError('Enter instructions. The prompt and instructions can each contain up to 8192 characters.');
+            return;
+        }
+        const input = this.predictionInput(showError);
+        if (!input) {
+            return;
+        }
+        this.editQueue.push({ input, image: this.reference.image, instruction, pending: true, createNew: this.createNewPrompt.checked && !this.describingImage,
+            autoApply: this.editAutoApply.checked, processSubPrompts: this.editSubPrompts.checked });
+        this.nextPromptEdit();
+    }
+
+    nextPromptEdit() {
+        if (!this.editQueue.length) {
+            return;
+        }
+        if (this.promptEdit) {
+            this.updateEditControls();
             return;
         }
         this.clear();
-        this.promptEdit = { original: this.box.value, instruction, pending: true, createNew: this.createNewPrompt.checked && !this.describingImage,
-            autoApply: this.editAutoApply.checked, processSubPrompts: this.editSubPrompts.checked };
-        this.editStatus.textContent = 'Waiting for the current suggestion...';
+        this.promptEdit = this.editQueue.shift();
+        this.promptEdit.original = this.box.value;
+        this.editStatus.textContent = num_waiting_gens ? 'Waiting for image generation...' : 'Waiting for the current request...';
         this.updateEditControls();
-        this.queuePromptEdit();
+        this.request();
     }
 
     promptTags(value) {
@@ -859,7 +921,7 @@ class PromptEditor {
             return;
         }
         let input = edit.input;
-        let image = edit.segments ? null : (edit.selection ? this.review.reference : this.reference).image;
+        let image = edit.selection ? this.review.reference.image : edit.image;
         input.pedsuggestionsuseimages = !!image;
         if (image) {
             input.promptimages = [image.data];
@@ -872,6 +934,7 @@ class PromptEditor {
         edit.pending = false;
         edit.running = true;
         this.busy = true;
+        this.updateEditControls();
         this.editStatus.textContent = edit.quickDelete ? `Removing ${edit.segments.length === 1 ? 'one phrase' : `${edit.segments.length} phrases`} and cleaning up...`
             : edit.segments ? 'Rewriting segments...' : edit.selection ? 'Editing selection...'
             : describing ? 'Describing image...' : edit.createNew || !edit.original.trim() ? 'Creating prompt...' : 'Editing prompt...';
@@ -901,7 +964,12 @@ class PromptEditor {
             this.syncGeneration();
             if (this.promptEdit == edit && this.promptEditIsCurrent()) {
                 if (data.generation_active) {
-                    this.discardPromptEdit('Prompt editing paused during image generation. Submit again when it finishes.');
+                    edit.pending = true;
+                    this.editStatus.textContent = 'Waiting for image generation...';
+                    edit.retryTimer = setTimeout(() => {
+                        edit.retryTimer = null;
+                        this.request();
+                    }, 1000);
                     reviseStatusBar();
                 }
                 else if (data.interrupted) {
@@ -959,7 +1027,8 @@ class PromptEditor {
             this.updateEditControls();
         }
         else {
-            this.discardPromptEdit(message);
+            this.discardPromptEdit(message, true);
+            this.nextPromptEdit();
         }
     }
 
@@ -979,8 +1048,17 @@ class PromptEditor {
     }
 
     syncGeneration() {
-        if (num_waiting_gens > 0) {
+        const edit = this.promptEdit;
+        if (num_waiting_gens > 0 && (edit?.selection || edit?.segments)) {
             this.discardPromptEdit('Prompt editing paused during image generation. Submit again when it finishes.');
+        }
+        else if (num_waiting_gens > 0 && edit?.pending) {
+            clearTimeout(edit.retryTimer);
+            edit.retryTimer = null;
+            this.editStatus.textContent = 'Waiting for image generation...';
+        }
+        else if (!this.busy && edit?.pending && edit.input && !edit.retryTimer) {
+            this.requestPromptEdit();
         }
         this.updateEditControls();
         if (this.segmentation.waitingAfterDelete && num_waiting_gens === 0) {
@@ -1126,11 +1204,7 @@ class PromptEditor {
     /** Send only prediction controls, the plain prompt and explicitly enabled image context. */
     request() {
         this.syncGeneration();
-        if (this.busy) {
-            return;
-        }
-        if (this.promptEdit?.pending) {
-            this.requestPromptEdit();
+        if (this.busy || this.promptEdit?.pending) {
             return;
         }
         if (this.segmentation.job) {

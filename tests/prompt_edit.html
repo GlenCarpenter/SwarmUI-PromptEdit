@@ -72,6 +72,19 @@ for (const control of document.querySelectorAll('#input_group_content_promptedit
 }
 const originalGroup = document.getElementById('auto-group-promptedit').cloneNode(true);
 let num_waiting_gens = 0;
+let num_models_loading = 0, num_live_gens = 0, num_backends_waiting = 0;
+const curAutoTitle = document.title;
+const generatingText = { get: () => 'generating' };
+const setPageTitle = title => document.title = title;
+const jobs = document.getElementById('num_jobs_span');
+function currentGenString(current, loading, running, queued) {
+    return `<span>${current} current generations</span> <span>${running} running</span> <span>${queued} queued</span> `;
+}
+function updateCurrentStatusDirect() {
+    jobs.innerHTML = num_waiting_gens ? currentGenString(num_waiting_gens, 0, num_live_gens, 0) + '...' : '';
+    document.title = num_waiting_gens ? `(${num_waiting_gens} generating) ${curAutoTitle}` : curAutoTitle;
+}
+const updateGenCount = updateCurrentStatusDirect;
 const generations = [];
 const mainGenHandler = {
     doGenerate(...overrides) {
@@ -82,7 +95,8 @@ const mainGenHandler = {
 const reviseStatusBar = () => imageJobs(1);
 function imageJobs(count) {
     num_waiting_gens = count;
-    document.getElementById('num_jobs_span').textContent = count ? `${count} jobs` : '';
+    num_live_gens = count ? 1 : 0;
+    updateCurrentStatusDirect();
 }
 const gen_param_types = [...originalGroup.querySelectorAll('[id^=input_ped]')].map(control => ({ id: control.id.slice(6), default: control.defaultValue, group: { id: 'promptedit' } }));
 gen_param_types.push({ id: 'initimage' }, { id: 'videoendimage' }, { id: 'textencodedimage' });
@@ -677,8 +691,7 @@ async function run() {
     check(nativeEdit.value === editInstruction.value && !('pededitselectioninstructions' in named.input)
         && !('pedsegmentationsystemprompt' in named.input), 'capture typed instructions without sending unrelated drafts');
     check(!subPrompts.checked && !named.input.processSubPrompts, 'sub-prompts are preserved by default');
-    submit.click();
-    check(!requests.length && submit.disabled && !discard.disabled, 'prevent duplicate submissions while editing');
+    check(!requests.length && !submit.disabled && !discard.disabled, 'allow queueing another instruction while editing');
     check(named.input.context === original && named.input.editInstruction === editInstruction.value
         && !named.input.selected && !named.input.after, 'edit the whole multiline prompt including tags, not the selection');
     check(named.input.pedmodel === 'test' && !named.input.pedsuggestionsuseimages && !named.input.promptimages
@@ -815,7 +828,7 @@ async function run() {
     edit(sections, 0);
     subPrompts.click();
     const allSections = startPromptEdit();
-    check(allSections.input.processSubPrompts === true && allSections.input.context === sections && subPrompts.disabled,
+    check(allSections.input.processSubPrompts === true && allSections.input.context === sections && !subPrompts.disabled,
         'request independent edits with the original Swarm section boundaries');
     allSections.reply({ completion: sections.replaceAll('A woman', 'Susan') });
     check(review.open && box.value === sections, 'review the combined result before changing any section');
@@ -849,15 +862,60 @@ async function run() {
     check(box.value === 'A woman.' && edited.textContent === 'Susan.', 'queued manual request previews normally');
     imageJobs(1);
     await wait();
-    check(edited.hidden && submit.disabled && group.checked, 'image generation invalidates previews even without prompt focus');
+    check(review.open && edited.textContent === 'Susan.' && group.checked, 'image generation preserves the review');
+    reviewCancel.click();
+    submit.click();
+    instruction('Add a hat.');
+    submit.click();
+    imageJobs(1);
+    await wait();
+    check(!requests.length && jobs.textContent.includes('3 current generations 1 running 2 queued')
+        && document.title.startsWith('(3 generating)') && num_waiting_gens === 1, 'count queued edits without changing image counters');
     imageJobs(0);
     await wait();
-    check(!submit.disabled && !requests.length, 'manual edits do not restart automatically after image generation');
+    const firstQueued = requests.shift();
+    check(firstQueued.input.context === 'A woman.' && firstQueued.input.editInstruction === 'Add a colorful bedroom background.'
+        && !requests.length, 'resume the first instruction after image generation');
+    instruction('Add a dog.');
+    submit.click();
+    firstQueued.reply({ completion: 'A woman in a bedroom.' });
+    check(review.open && !requests.length && jobs.textContent.includes('2 queued'), 'wait for review before running queued edits');
+    apply.click();
+    const secondQueued = requests.shift();
+    check(secondQueued.input.context === box.value && secondQueued.input.editInstruction === 'Add a hat.', 'chain from accepted text');
+    secondQueued.reply({ completion: 'A woman in a hat.' });
+    reviewCancel.click();
+    const thirdQueued = requests.shift();
+    check(thirdQueued.input.context === 'A woman in a bedroom.' && thirdQueued.input.editInstruction === 'Add a dog.',
+        'skip rejected changes when processing the next instruction');
+    submit.click();
+    discard.click();
+    expectCancel(thirdQueued);
+    thirdQueued.reply({ completion: 'Late result.' });
+    check(!requests.length && !jobs.textContent && document.title === curAutoTitle, 'global cancel empties the queue and restores Swarm totals');
+    imageJobs(2);
+    autoApply.click();
+    submit.click();
+    autoApply.click();
+    instruction('Add a window.');
+    submit.click();
+    imageJobs(0);
+    await wait();
+    requests.shift().reply({ completion: 'A woman with a dog.' });
+    check(box.value === 'A woman with a dog.' && requests.length === 1 && requests[0].input.context === box.value,
+        'automatic application advances to the next queued instruction');
+    requests.shift().reply({ completion: 'A woman with a dog beside a window.' });
+    check(review.open && box.value === 'A woman with a dog.', 'each queued edit keeps its own review preference');
+    reviewCancel.click();
+    instruction('Add a colorful bedroom background.');
     startPromptEdit().reply({ generation_active: true });
     await wait();
-    check(edited.hidden && submit.disabled && group.checked, 'server image-generation race does not disable group');
+    check(edited.hidden && !requests.length && !discard.disabled && group.checked, 'server image-generation race keeps the edit pending');
     imageJobs(0);
     await wait();
+    requests.shift().reply({ completion: 'Resumed.' });
+    check(review.open && edited.textContent === 'Resumed.', 'automatically retry after the server reports generation');
+    reviewCancel.click();
     const disabledEdit = startPromptEdit();
     group.click();
     document.getElementById('input_pedsuggestionssystemprompt').dispatchEvent(new Event('change'));
@@ -893,7 +951,13 @@ async function run() {
     createNew.click();
     check(nativeCreate.checked && submit.textContent === 'Generate Prompt' && subPrompts.disabled,
         'save creation mode in Swarm and suspend sub-prompt processing');
-    const fresh = startPromptEdit();
+    imageJobs(1);
+    submit.click();
+    createNew.click();
+    imageJobs(0);
+    await wait();
+    const fresh = requests.shift();
+    createNew.click();
     check(fresh.input.context === '' && fresh.input.pedcreatenewprompt && !fresh.input.processSubPrompts,
         'do not condition creation on an existing plain prompt');
     fresh.reply({ completion: 'A terrier at a skate park.' });
@@ -1001,7 +1065,7 @@ async function run() {
     editSystemPrompt.value = 'Image-to-Text';
     triggerChangeFor(editSystemPrompt);
     const describe = startPromptEdit();
-    check(submit.textContent === 'Describe Image', 'name the image description action');
+    check(submit.textContent.includes('Describe Image'), 'name the image description action');
     check(subPrompts.disabled && !describe.input.processSubPrompts, 'image descriptions do not repeat for sub-prompts');
     check(describe.input.pededitsystemprompt === 'Image-to-Text' && describe.input.promptimages.length === 1
         && describe.input.editInstruction.includes('Describe') && describe.input.context === '', 'image-only description request');
@@ -1009,14 +1073,19 @@ async function run() {
     check(!edited.hidden && box.value === '  ' && selectionDrop.parentElement.hidden, 'whole prompt reviews hide the selection dropzone');
     reviewCancel.click();
     instruction('Focus on the dog.');
-    const withReference = startPromptEdit();
+    imageJobs(1);
+    submit.click();
+    remove.click();
+    imageJobs(0);
+    await wait();
+    const withReference = requests.shift();
     check(withReference.input.editInstruction === 'Focus on the dog.', 'optional description instructions are sent');
     check(withReference.input.pedsuggestionsuseimages && withReference.input.promptimages.length === 1
         && withReference.input.promptimages[0].startsWith('data:image/png;base64,') && !useImages.checked
         && !withReference.input.initimage, 'explicit reference does not opt in to other image sources');
-    remove.click();
-    withReference.reply({ completion: 'Obsolete dog description.' });
-    check(edited.hidden && box.value === '  ' && remove.hidden, 'removing a reference invalidates its pending result');
+    withReference.reply({ completion: 'Queued dog description.' });
+    check(review.open && edited.textContent === 'Queued dog description.' && remove.hidden, 'queued description keeps its submitted reference');
+    reviewCancel.click();
     useImages.click();
     check(submit.disabled, 'Image-to-Text requires a dropzone reference even with suggestion images enabled');
     editSystemPrompt.value = 'Default';
@@ -1047,7 +1116,7 @@ async function run() {
         'segmentation uses a dedicated text-only request, global by default');
     check(!discard.disabled, 'Options Cancel is available while segmenting');
     submit.click();
-    check(submit.disabled && !requests.length, 'edit queues behind segmentation');
+    check(!submit.disabled && !requests.length, 'edit queues behind segmentation');
     discard.click();
     expectCancel(globalSegments);
     check(!segmentStatus.dataset.elapsed, 'stop the elapsed timer on cancellation');
