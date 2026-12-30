@@ -2,9 +2,9 @@
 
 [All guides](../README.md#tool-guides) | [Edit Prompt](edit-prompt.md) | [Options](options.md)
 
-Start with a dog riding a skateboard, then add sunglasses, replace the dog with an alien, give the scene a cinematic look, and change several details at once. Finish by using segmentation to revise the lighting. These 22 screenshots follow one editing session from the first instruction to the final image.
+Start with a dog riding a skateboard, then add sunglasses, replace the dog with an alien, give the scene a cinematic look, and change several details at once. Use segmentation to revise the lighting, then edit one segment with guidance from a reference image. These 24 screenshots follow one editing session from the first instruction to the final image.
 
-You will learn seven core concepts:
+You will learn eight core concepts:
 
 1. [Generate a new prompt from scratch](#1-generate-a-new-prompt-from-scratch).
 2. [View the diff](#2-view-the-diff) before accepting changes.
@@ -13,6 +13,7 @@ You will learn seven core concepts:
 5. [Use Thinking for more complicated edits](#5-use-thinking-for-more-complicated-edits).
 6. [Use Favorites](#6-use-favorites) to reuse common instructions.
 7. [Use segmentation to remove and add details together](#7-use-segmentation-to-remove-and-add-details-together).
+8. [Use a reference image to edit one segment](#8-use-a-reference-image-to-edit-one-segment).
 
 **Prompt Edit changes text, not image pixels.** After accepting each prompt, use SwarmUI's **Generate** button to make a new image. Your wording and images will vary with your models, seed, and settings.
 
@@ -21,7 +22,8 @@ You will learn seven core concepts:
 1. Complete [Setup](../README.md#setup), then open **Generate > Bottom Bar > Prompt Edit**.
 2. Under **Options > Parameters**, choose a text-generation-capable model. **Same as the diffusion model**, shown in the screenshots, requires a compatible text encoder; ordinary CLIP-only encoders cannot generate text. You can instead [choose a separate encoder](options.md#choose-a-model).
 3. Start with an empty positive prompt and **Default** selected under **Edit System Prompt**. Leave **Create new prompt**, **Process Sub-Prompts**, and **Automatically apply edits** unchecked.
-4. Leave **Generate image after edit** off so you can review the accepted text before generating each image. **Suggestions** can stay off. No reference image or vision model is needed for this walkthrough.
+4. Leave **Generate image after edit** off so you can review the accepted text before generating each image. **Suggestions** can stay off.
+5. Steps 1-7 are text-only. For the [final reference-image step](#8-use-a-reference-image-to-edit-one-segment), you need a text-generation-capable model that also supports vision and one JPEG, PNG, or WebP reference image.
 
 Use image-generation settings appropriate for your diffusion model; you do not need to copy the screenshot settings.
 
@@ -226,6 +228,45 @@ After accepting, click SwarmUI's main **Generate** button. The new example has w
 ![Screenshot 22: Newly generated purple monster skateboarding in a suburban scene with warm golden sunlight and a flying saucer overhead.](../images/seg-006.png)
 
 This is still a new image generation, so the pose and framing can change too. Accepting the segment rewrite clears the old highlights; click **Segment Prompt** again if you want to work on another part of the revised prompt.
+
+## 8. Use a reference image to edit one segment
+
+Next, keep the warm-lit scene but replace the generic `cool sunglasses` phrase with a description based on a reference photo. Rather than rewriting the whole prompt, use **Edit Selection** to change just that segment.
+
+### Open the selection and attach a reference
+
+1. Make sure the model under **Options > Parameters** supports vision as well as text generation. You can [choose a separate encoder](options.md#choose-a-model) if needed.
+2. Click **Segment Prompt** again to analyze the revised prompt.
+3. Click the highlighted `cool sunglasses` phrase in the positive prompt, or the pencil on its chip. This opens **Edit Selection**, not the multi-phrase **Edit Segments** dialog used in the previous step.
+4. Drop a reference photo into the dialog. You can also paste an image with **Ctrl/Cmd+V** while its instruction box or dropzone has focus. Use your own reference; this example shows a man wearing reflective purple sunglasses.
+
+In **How should this selection change?**, enter:
+
+```text
+describe the sunglasses the man is wearing. do not describe the man.
+```
+
+The model receives the selected text and reference image, not the surrounding prompt. Naming the exact detail you want helps keep the replacement focused on the glasses rather than introducing the person from the photo into your scene.
+
+Click **Edit Selection**, or press **Alt+Enter**, to request the replacement.
+
+### Review the replacement
+
+Compare **Original** and **Proposed**. Here, `cool sunglasses` becomes a more specific description of large, futuristic sunglasses with a reflective purple lens and metallic silver frame. The proposal also includes a logo detail; use **Edit** beside **Proposed** to remove it or refine any other wording you do not want.
+
+![Screenshot 23: Edit Selection with a reference photo of sunglasses, instructions to describe only the glasses, and a proposed replacement for "cool sunglasses".](../images/seg-007.png)
+
+If you see the message **Choose one JPEG, PNG or WebP reference image**, attach a single file in one of those formats and confirm its thumbnail appears before submitting.
+
+**Regenerate** retries with the displayed reference. **Accept** replaces only the selected phrase, leaving the rest of the prompt unchanged; **Cancel** keeps the original text. Reference changes made inside this dialog affect only this selection edit.
+
+### Generate with the new description
+
+Click **Accept**, then SwarmUI's main **Generate** button. The new example shows the purple monster wearing large, reflective purple sunglasses while retaining the warm lighting and other scene details.
+
+![Screenshot 24: Generated purple monster wearing large purple-lensed sunglasses inspired by the reference, skateboarding beneath a flying saucer in warm sunlight.](../images/seg-008.png)
+
+The reference guides a **text description**; it is not a direct transfer of image pixels or a guarantee of an exact visual match. The image model interprets the revised prompt when you generate. See [selection-specific references](edit-selection.md#use-a-different-reference-for-one-edit) for more details.
 
 ## Keep experimenting
 
