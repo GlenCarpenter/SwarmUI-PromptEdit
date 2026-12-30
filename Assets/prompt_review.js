@@ -89,10 +89,11 @@ class PromptEditReview {
         dialog.innerHTML = `
             <div class="pp-review-body">
                 <h5 id="pp_review_title"></h5>
-                <label><span></span>
-                    <textarea class="auto-text auto-text-block" rows="2" maxlength="8192"
+                <div>
+                    <div class="pp-instruction-heading"><label for="pp_review_instruction"></label></div>
+                    <textarea id="pp_review_instruction" class="auto-text auto-text-block" rows="2" maxlength="8192"
                         placeholder="Describe the change, then press Alt+Enter."></textarea>
-                </label>
+                </div>
                 <div id="pp_selection_reference" class="pp-reference" hidden></div>
                 <div class="pp-diff">
                     <section>
@@ -342,7 +343,7 @@ class PromptEditReview {
         let busy = !!(edit.pending || edit.running);
         this.dialog.querySelector('h5').textContent = edit.segments ? 'Edit Segments' : selection ? 'Edit Selection' : 'Review prompt';
         this.instruction.parentElement.hidden = !interactive;
-        this.instruction.parentElement.querySelector('span').textContent = edit.segments
+        this.instruction.parentElement.querySelector('label').textContent = edit.segments
             ? 'Describe a change or click chips to exclude or restore phrases. Leave instructions blank to smooth the remaining text after exclusions.'
             : 'How should this selection change?';
         this.instruction.placeholder = edit.segments

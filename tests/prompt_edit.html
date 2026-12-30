@@ -206,9 +206,31 @@ async function run() {
         Medium: { ppmaxtokens: 24, pptemperature: 0.45, pptopp: 0.90 },
         Long: { ppmaxtokens: 64, pptemperature: 0.60, pptopp: 0.95 }
     };
+    const favoritesRequest = requests.shift();
+    check(favoritesRequest.api === 'PromptPredictListFavorites', 'load shared instruction favorites once');
+    favoritesRequest.reply({ favorites: { Shorten: 'Shorten the description.' } });
     const initial = requests.shift();
     check(initial.api === 'PromptPredictListPresets' && !requests.length && preset.value === 'Medium', 'one library load after rebinding');
     initial.reply({ presets });
+    const favoritePicker = editCard.querySelector('.pp-instruction-heading select');
+    const mainDraft = editCard.querySelector('#pp_edit_instruction');
+    const previousDraft = mainDraft.value;
+    favoritePicker.value = 'Shorten';
+    triggerChangeFor(favoritePicker);
+    check(mainDraft.value === 'Shorten the description.' && document.getElementById('input_pededitinstructions').value === mainDraft.value
+        && !requests.length, 'fill the main instruction and Swarm parameter without submitting');
+    favoritePicker.selectedIndex = 1;
+    triggerChangeFor(favoritePicker);
+    const manager = document.querySelector('#pp_favorites');
+    check(manager.open && manager.querySelector('textarea').value === mainDraft.value, 'seed new favorite from current instructions');
+    manager.querySelector('input').value = 'Brevity';
+    manager.querySelector('button[type=submit]').click();
+    const saveFavorite = requests.shift();
+    check(saveFavorite.api === 'PromptPredictSaveFavorite' && saveFavorite.input.name === 'Brevity'
+        && saveFavorite.input.text === mainDraft.value && !saveFavorite.input.oldName, 'save a named instruction');
+    saveFavorite.reply({ favorites: { Brevity: mainDraft.value } });
+    mainDraft.value = previousDraft;
+    triggerChangeFor(mainDraft);
     const instructions = document.getElementById('input_pedsuggestionsadditionalinstructions');
     check(instructions.value === 'Use one short descriptive phrase.', 'initial Medium guidance');
     instructions.value += '\nKeep the same lighting.';
@@ -385,6 +407,11 @@ async function run() {
     button.click();
     check(review.open && oldText.textContent === 'at sunset' && edited.hidden && apply.hidden
         && reviewSubmit.disabled && !requests.length, 'show original selection and wait for instructions');
+    const reviewFavorites = review.querySelector('.pp-instruction-heading select');
+    reviewFavorites.value = 'Brevity';
+    triggerChangeFor(reviewFavorites);
+    check(document.getElementById('input_pededitselectioninstructions').value === 'Shorten the description.'
+        && !reviewSubmit.disabled && !requests.length, 'share saved instructions with selection editing without inference');
     const generateAfterEdit = optionsCard.querySelector('#input_pedgenerateimageafteredit');
     check(!generateAfterEdit.checked && generateAfterEdit.offsetHeight, 'show generation option even with suggestions off');
     generateAfterEdit.click();
@@ -1118,6 +1145,12 @@ async function run() {
         && oldText.children[1].style.backgroundColor === layer.children[1].style.backgroundColor,
         'original preserves prompt tags and matches the prompt highlight colors');
     check(reviewSubmit.textContent === 'Rewrite Segments', 'label the segment rewrite action');
+    reviewFavorites.value = 'Brevity';
+    triggerChangeFor(reviewFavorites);
+    check(document.getElementById('input_pededitsegmentsinstructions').value === 'Shorten the description.'
+        && !requests.length, 'apply favorites to the independent segment draft');
+    review.querySelector('textarea').value = '';
+    triggerChangeFor(review.querySelector('textarea'));
     check(actionChip.ariaPressed === 'true' && review.querySelectorAll('.pp-segment-key .pp-category').length === 11
         && actionChip.textContent === 'runs' && actionChip.style.backgroundColor !== referenceList.querySelector('button').style.backgroundColor,
         'colored chips start active with a legend');

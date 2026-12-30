@@ -468,7 +468,21 @@ button.prompt-predict-preview:disabled {
 .pp-section .basic-button {
     white-space: normal;
 }
-#pp_review {
+.pp-instruction-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+.pp-instruction-heading label {
+    flex: 1 1 12rem;
+}
+.pp-instruction-heading select {
+    width: 8rem;
+    max-width: 100%;
+    margin-inline-start: auto;
+}
+#pp_review, #pp_favorites {
     width: min(94vw, 78rem);
     max-width: 94vw;
     max-height: 92vh;
@@ -480,7 +494,24 @@ button.prompt-predict-preview:disabled {
     box-sizing: border-box;
     line-height: 1.5;
 }
-#pp_review::backdrop {
+#pp_favorites {
+    width: min(94vw, 34rem);
+    padding: 1rem;
+}
+#pp_favorites form, #pp_favorites label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+}
+#pp_favorites :is(select, input, textarea) {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+}
+#pp_favorites button:first-child {
+    margin-inline-end: auto;
+}
+#pp_review::backdrop, #pp_favorites::backdrop {
     background: rgb(0 0 0 / 55%);
 }
 #pp_review [hidden] {

@@ -1,3 +1,129 @@
+class InstructionFavorites {
+    constructor(...fields) {
+        this.pickers = fields.map(field => {
+            const picker = document.createElement('select');
+            picker.className = 'auto-dropdown';
+            picker.setAttribute('aria-label', translate('Instruction favorites'));
+            picker.add(new Option(translate('Favorites'), ''));
+            picker.disabled = true;
+            field.previousElementSibling.append(picker);
+            picker.onchange = () => {
+                const action = picker.selectedOptions[0].dataset.action;
+                const name = picker.value;
+                picker.selectedIndex = 0;
+                if (action === 'manage') {
+                    this.manage(field.value);
+                }
+                else if (action === 'retry') {
+                    this.load();
+                }
+                else if (name) {
+                    field.value = this.entries[name];
+                    triggerChangeFor(field);
+                    field.focus();
+                }
+            };
+            return picker;
+        });
+        this.load();
+    }
+
+    load() {
+        for (const picker of this.pickers) {
+            picker.disabled = true;
+        }
+        genericRequest('PromptPredictListFavorites', {}, data => this.populate(data.favorites), 0, error => {
+            for (const picker of this.pickers) {
+                picker.options.length = 1;
+                const retry = new Option(translate('Retry loading favorites'), '');
+                retry.dataset.action = 'retry';
+                picker.add(retry);
+                picker.disabled = false;
+            }
+            showError(error);
+        });
+    }
+
+    populate(entries) {
+        this.entries = entries;
+        for (const picker of this.pickers) {
+            picker.options.length = 1;
+            if (permissions.hasPermission('prompt_predict_edit_presets')) {
+                const manage = new Option(translate('Save or manage favorites...'), '');
+                manage.dataset.action = 'manage';
+                picker.add(manage);
+            }
+            for (const [name, text] of Object.entries(entries)) {
+                const option = new Option(name, name);
+                option.title = text;
+                picker.add(option);
+            }
+            picker.disabled = picker.options.length === 1;
+        }
+    }
+
+    manage(draft) {
+        const dialog = document.createElement('dialog');
+        dialog.id = 'pp_favorites';
+        dialog.setAttribute('aria-labelledby', 'pp_favorites_title');
+        dialog.innerHTML = `
+            <form>
+                <h5 id="pp_favorites_title">Instruction favorites</h5>
+                <select aria-label="Favorite to edit"><option value="">New favorite from current instructions</option></select>
+                <label>Name<input required maxlength="100" autocomplete="off"></label>
+                <label>Instructions<textarea required rows="6" maxlength="8192"></textarea></label>
+                <div role="alert"></div>
+                <div class="pp-prompt-toolbar">
+                    <button type="button" class="basic-button" disabled>Delete</button>
+                    <button type="submit" class="basic-button">Save</button>
+                    <button type="button" class="basic-button">Cancel</button>
+                </div>
+            </form>`;
+        const list = dialog.querySelector('select');
+        const name = dialog.querySelector('input');
+        const text = dialog.querySelector('textarea');
+        const error = dialog.querySelector('[role=alert]');
+        const [remove, save, cancel] = dialog.querySelectorAll('button');
+        for (const key of Object.keys(this.entries)) {
+            list.add(new Option(key, key));
+        }
+        text.value = draft;
+        list.onchange = () => {
+            name.value = list.value;
+            text.value = list.value ? this.entries[list.value] : draft;
+            remove.disabled = !list.value;
+            error.textContent = '';
+        };
+        const submit = (api, input) => {
+            list.disabled = name.disabled = text.disabled = remove.disabled = save.disabled = cancel.disabled = true;
+            dialog.oncancel = event => event.preventDefault();
+            genericRequest(api, input, data => {
+                this.populate(data.favorites);
+                dialog.close();
+            }, 0, message => {
+                dialog.oncancel = null;
+                list.disabled = name.disabled = text.disabled = save.disabled = cancel.disabled = false;
+                remove.disabled = !list.value;
+                error.textContent = message;
+            });
+        };
+        dialog.querySelector('form').onsubmit = event => {
+            event.preventDefault();
+            submit('PromptPredictSaveFavorite', { name: name.value.trim(), text: text.value, oldName: list.value });
+        };
+        remove.onclick = () => {
+            if (confirm(`Delete instruction favorite "${list.value}"?`)) {
+                submit('PromptPredictDeleteFavorite', { name: list.value });
+            }
+        };
+        cancel.onclick = () => dialog.close();
+        dialog.onclose = () => dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
+        name.focus();
+    }
+}
+
 class PromptLibraryEditor {
     constructor(kind, scope = 'suggestions') {
         this.presets = kind == 'Preset';

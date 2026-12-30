@@ -55,7 +55,7 @@ public class PromptEditExtension : Extension
     private static readonly PermInfo EditPrompts = Permissions.Register(new("prompt_predict_edit_system_prompts",
         "[Prompt Edit] Edit System Prompts", "Manage your own Prompt Edit system prompts.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly PermInfo EditPresets = Permissions.Register(new("prompt_predict_edit_presets",
-        "[Prompt Edit] Edit Presets", "Manage your own suggestion presets.", PermissionDefault.USER, Permissions.GroupUser));
+        "[Prompt Edit] Edit Presets", "Manage your own suggestion presets and instruction favorites.", PermissionDefault.USER, Permissions.GroupUser));
     private static readonly object LibraryWriteLock = new();
 
     /// <summary>Prediction controls, separate from optional image inputs.</summary>
@@ -88,6 +88,9 @@ public class PromptEditExtension : Extension
         API.RegisterAPICall(PromptPredictSaveSystemPrompt, true, EditPrompts);
         API.RegisterAPICall(PromptPredictDeleteSystemPrompt, true, EditPrompts);
         API.RegisterAPICall(PromptPredictListPresets, false, Permissions.BasicImageGeneration);
+        API.RegisterAPICall(PromptPredictListFavorites, false, Permissions.BasicImageGeneration);
+        API.RegisterAPICall(PromptPredictSaveFavorite, true, EditPresets);
+        API.RegisterAPICall(PromptPredictDeleteFavorite, true, EditPresets);
         API.RegisterAPICall(PromptPredictSavePreset, true, EditPresets);
         API.RegisterAPICall(PromptPredictDeletePreset, true, EditPresets);
         ComfyUIAPIAbstractBackend.AltCustomMetadataHandlers.Add((_, key, _) => key == ProgressKey);
@@ -165,6 +168,18 @@ public class PromptEditExtension : Extension
     private static JObject ReadLibrary(User user, string key)
     {
         string stored = user?.GetGenericData("PromptPredict", key);
+        if (key == "instruction_favorites" && string.IsNullOrWhiteSpace(stored))
+        {
+            return new JObject
+            {
+                ["Enhance visual detail"] = "Add concrete visual details about textures, materials and lighting while preserving the subject and composition.",
+                ["Simplify and shorten"] = "Shorten the description while keeping the essential subjects, actions, setting and style.",
+                ["Make cinematic"] = "Give the scene a cinematic look with intentional framing, dramatic lighting and a cohesive color palette.",
+                ["Improve realism"] = "Make the scene more realistic with natural proportions, believable lighting and physically plausible details.",
+                ["Convert to structured Markdown"] = "Organize the description into concise Markdown sections with descriptive headings. Preserve all details.",
+                ["Remove redundant descriptions"] = "Remove repeated descriptions and merge overlapping details without losing unique information."
+            };
+        }
         JObject entries = string.IsNullOrWhiteSpace(stored) ? new JObject() : JObject.Parse(stored);
         // Keep older custom prompts accessible when a built-in takes their name.
         void PreserveCustom(string builtin)
@@ -214,7 +229,7 @@ public class PromptEditExtension : Extension
 
     private static Task<JObject> UpdateLibrary(Session session, string key, string name, JToken value, string oldName = "")
     {
-        if ((key != "presets" && (name == "Default" || oldName == "Default"))
+        if ((key is not ("presets" or "instruction_favorites") && (name == "Default" || oldName == "Default"))
             || (key == "edit_system_prompts" && (name == ImageToText || oldName == ImageToText)))
         {
             return Task.FromResult(new JObject { ["error"] = "Built-in prompts are read-only. Edit a copy and save it under a different name." });
@@ -226,6 +241,10 @@ public class PromptEditExtension : Extension
         lock (LibraryWriteLock)
         {
             JObject entries = ReadLibrary(session.User, key);
+            if (key == "instruction_favorites" && value is not null && name != oldName && entries.ContainsKey(name))
+            {
+                return Task.FromResult(new JObject { ["error"] = "An instruction favorite with that name already exists." });
+            }
             if (value is null)
             {
                 entries.Remove(name);
@@ -240,9 +259,34 @@ public class PromptEditExtension : Extension
             }
             session.User.SaveGenericData("PromptPredict", key, entries.ToString(Newtonsoft.Json.Formatting.None));
             return key == "presets" ? PromptPredictListPresets(session)
+                : key == "instruction_favorites" ? PromptPredictListFavorites(session)
                 : PromptPredictListSystemPrompts(session, editing: key == "edit_system_prompts", segmenting: key == "segmentation_system_prompts");
         }
     }
+
+    public static Task<JObject> PromptPredictListFavorites(Session session) =>
+        Task.FromResult(new JObject { ["favorites"] = ReadLibrary(session.User, "instruction_favorites") });
+
+    public static Task<JObject> PromptPredictSaveFavorite(Session session,
+        [API.APIParameter("Instruction favorite name.")] string name,
+        [API.APIParameter("Edit instructions.")] string text,
+        [API.APIParameter("Existing favorite to update or rename.")] string oldName = "")
+    {
+        name = name.Trim();
+        if (name.Length is 0 or > 100 || name.Any(char.IsControl))
+        {
+            return Task.FromResult(new JObject { ["error"] = "Enter a favorite name of 1 to 100 characters without line breaks." });
+        }
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 8192)
+        {
+            return Task.FromResult(new JObject { ["error"] = "Enter instructions of 1 to 8192 characters." });
+        }
+        return UpdateLibrary(session, "instruction_favorites", name, text, oldName);
+    }
+
+    public static Task<JObject> PromptPredictDeleteFavorite(Session session,
+        [API.APIParameter("Instruction favorite to delete.")] string name) =>
+        UpdateLibrary(session, "instruction_favorites", name, null);
 
     public static Task<JObject> PromptPredictSaveSystemPrompt(Session session,
         [API.APIParameter("System prompt name.")] string name,

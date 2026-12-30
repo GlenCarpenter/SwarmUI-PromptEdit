@@ -477,7 +477,7 @@ class PromptEditor {
         if (!this.editPanel) {
             this.editPanel = createDiv('pp_edit_panel', 'auto-input prompt-predict-editor');
             this.editPanel.innerHTML = `
-                <label for="pp_edit_instruction">Edit instructions (Alt+Enter to submit)</label>
+                <div class="pp-instruction-heading"><label for="pp_edit_instruction">Edit instructions (Alt+Enter to submit)</label></div>
                 <textarea id="pp_edit_instruction" class="auto-text auto-text-block" rows="3" maxlength="8192"
                     placeholder="Describe a new prompt if the positive prompt is empty, or request changes to it."
                     aria-describedby="pp_edit_status"></textarea>
@@ -511,6 +511,7 @@ class PromptEditor {
             this.undo.onclick = () => this.history.move(-1);
             this.redo.onclick = () => this.history.move(1);
             this.review = new PromptEditReview(this);
+            this.favorites = new InstructionFavorites(this.editInstruction, this.review.instruction);
             this.editDiscard = this.editPanel.querySelector('#pp_edit_discard');
             this.editStatus = this.editPanel.querySelector('#pp_edit_status');
             this.reference = this.bindReferenceImage(this.editPanel.querySelector('#pp_reference'), this.editInstruction, () => {
