@@ -21,7 +21,9 @@ ComfyUI manages VRAM. Loading a different encoder may evict other models. Only o
 
 ## Tune sampling
 
-Expand **Advanced Settings** to adjust sampling. The values still apply when collapsed.
+Expand **Advanced Settings** to adjust sampling for edits and suggestions. The values still apply when collapsed.
+
+**Segment Prompt** and automatic re-segmentation use fixed settings for extracting phrases: Temperature 0.15, Top K 20, Top P 0.90, Min P 0.05, Repetition Penalty 1.05, and Thinking off. This does not change your saved settings. **Edit Segments** and **Quick Delete** still use your editing settings.
 
 | Parameter | Default |
 | --- | ---: |

@@ -207,9 +207,9 @@ class PromptEditor {
             this.syncGeneration();
         });
         this.onSuggestionChange = () => this.clear();
-        this.onSettingChange = () => {
+        this.onSettingChange = event => {
             this.clear();
-            if (this.segmentation.job) {
+            if (this.segmentation.job && !this.samplingControls.has(event.target.id)) {
                 this.segmentation.clear('Settings changed. Segment again to retry.');
             }
             this.discardPromptEdit('Prompt edit discarded because settings changed.');
@@ -293,6 +293,7 @@ class PromptEditor {
         this.bindCardParameters(params);
         document.getElementById('input_pedsuggestionsadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
+        this.samplingControls = new Set(['input_pedthinking', 'input_pedtemperature', 'input_pedtopk', 'input_pedtopp', 'input_pedminp', 'input_pedrepetitionpenalty']);
         for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
             let suggestionOnly = ['pedsuggestionspreset', 'pedsuggestionssystemprompt', 'pedsuggestionsadditionalinstructions', 'pedsuggestionstypingdelayms', 'pedsuggestionsmaxtokens', 'pedsuggestionsuseimages'].includes(id);
             document.getElementById(`input_${id}`)?.addEventListener('change', suggestionOnly ? this.onSuggestionChange : this.onSettingChange);
@@ -414,7 +415,7 @@ class PromptEditor {
             let parameters = document.createElement('strong');
             parameters.textContent = translate('Parameters');
             options.append(parameters);
-            addControls(options, 'Shared by editing, segmentation and suggestions.',
+            addControls(options, 'Shared model. Segment Prompt uses fixed sampling with Thinking off.',
                 ['pedmodel', 'pedencodertype', 'pedthinking', 'pedgenerateimageafteredit']);
             let advanced = document.createElement('details');
             advanced.innerHTML = '<summary>Advanced Settings</summary>';

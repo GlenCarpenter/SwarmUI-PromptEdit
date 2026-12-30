@@ -1012,6 +1012,9 @@ async function run() {
     const globalSegments = requests.shift();
     const segmentStatus = segmentCard.querySelector('[role=status]');
     check(segmentStatus.classList.contains('pp-busy') && segmentStatus.textContent.includes('Segmenting'), 'show segmentation progress');
+    temperature.dispatchEvent(new Event('change'));
+    document.getElementById('input_pedthinking').dispatchEvent(new Event('change'));
+    check(segmentStatus.classList.contains('pp-busy') && segment.disabled, 'shared sampling changes do not interrupt fixed segmentation settings');
     await new Promise(resolve => setTimeout(resolve, 220));
     check(parseFloat(segmentStatus.dataset.elapsed) > 0, 'advance the elapsed time while segmenting');
     check(globalSegments.input.context === scene && globalSegments.input.segmenting
