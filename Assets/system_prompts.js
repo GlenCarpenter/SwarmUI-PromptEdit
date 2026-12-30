@@ -1,8 +1,16 @@
 class InstructionFavorites {
     constructor(...fields) {
+        // Swarm intercepts selects on document capture and puts its menu behind native dialogs.
+        for (const type of ['mousedown', 'mouseup', 'click']) {
+            window.addEventListener(type, event => {
+                if (event.target instanceof HTMLSelectElement && event.target.classList.contains('pp-favorite-picker')) {
+                    event.stopPropagation();
+                }
+            }, true);
+        }
         this.pickers = fields.map(field => {
             const picker = document.createElement('select');
-            picker.className = 'auto-dropdown';
+            picker.className = 'auto-dropdown pp-favorite-picker';
             picker.setAttribute('aria-label', translate('Instruction favorites'));
             picker.add(new Option(translate('Favorites'), ''));
             picker.disabled = true;
@@ -69,7 +77,7 @@ class InstructionFavorites {
         dialog.innerHTML = `
             <form>
                 <h5 id="pp_favorites_title">Instruction favorites</h5>
-                <select aria-label="Favorite to edit"><option value="">New favorite from current instructions</option></select>
+                <select class="pp-favorite-picker" aria-label="Favorite to edit"><option value="">New favorite from current instructions</option></select>
                 <label>Name<input required maxlength="100" autocomplete="off"></label>
                 <label>Instructions<textarea required rows="6" maxlength="8192"></textarea></label>
                 <div role="alert"></div>

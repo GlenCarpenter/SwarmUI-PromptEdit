@@ -213,6 +213,16 @@ async function run() {
     check(initial.api === 'PromptPredictListPresets' && !requests.length && preset.value === 'Medium', 'one library load after rebinding');
     initial.reply({ presets });
     const favoritePicker = editCard.querySelector('.pp-instruction-heading select');
+    function checkNativePicker(picker) {
+        for (const type of ['mousedown', 'mouseup', 'click']) {
+            const intercept = event => event.preventDefault();
+            document.addEventListener(type, intercept, true);
+            const native = picker.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+            document.removeEventListener(type, intercept, true);
+            check(native, `keep native favorite picker ${type} out of Swarm's document-level menu handler`);
+        }
+    }
+    checkNativePicker(favoritePicker);
     const mainDraft = editCard.querySelector('#pp_edit_instruction');
     const previousDraft = mainDraft.value;
     favoritePicker.value = 'Shorten';
@@ -222,6 +232,7 @@ async function run() {
     favoritePicker.selectedIndex = 1;
     triggerChangeFor(favoritePicker);
     const manager = document.querySelector('#pp_favorites');
+    checkNativePicker(manager.querySelector('select'));
     check(manager.open && manager.querySelector('textarea').value === mainDraft.value, 'seed new favorite from current instructions');
     manager.querySelector('input').value = 'Brevity';
     manager.querySelector('button[type=submit]').click();
@@ -408,6 +419,7 @@ async function run() {
     check(review.open && oldText.textContent === 'at sunset' && edited.hidden && apply.hidden
         && reviewSubmit.disabled && !requests.length, 'show original selection and wait for instructions');
     const reviewFavorites = review.querySelector('.pp-instruction-heading select');
+    checkNativePicker(reviewFavorites);
     reviewFavorites.value = 'Brevity';
     triggerChangeFor(reviewFavorites);
     check(document.getElementById('input_pededitselectioninstructions').value === 'Shorten the description.'
