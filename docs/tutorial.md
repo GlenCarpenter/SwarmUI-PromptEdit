@@ -2,9 +2,9 @@
 
 [All guides](../README.md#tool-guides) | [Edit Prompt](edit-prompt.md) | [Options](options.md)
 
-Start with a dog riding a skateboard, then add sunglasses, replace the dog with an alien, give the scene a cinematic look, and change several details at once. These 16 screenshots follow one editing session from the first instruction to the final image.
+Start with a dog riding a skateboard, then add sunglasses, replace the dog with an alien, give the scene a cinematic look, and change several details at once. Finish by using segmentation to revise the lighting. These 22 screenshots follow one editing session from the first instruction to the final image.
 
-You will learn six core concepts:
+You will learn seven core concepts:
 
 1. [Generate a new prompt from scratch](#1-generate-a-new-prompt-from-scratch).
 2. [View the diff](#2-view-the-diff) before accepting changes.
@@ -12,6 +12,7 @@ You will learn six core concepts:
 4. [Edit the prompt](#4-edit-the-prompt) without starting over.
 5. [Use Thinking for more complicated edits](#5-use-thinking-for-more-complicated-edits).
 6. [Use Favorites](#6-use-favorites) to reuse common instructions.
+7. [Use segmentation to remove and add details together](#7-use-segmentation-to-remove-and-add-details-together).
 
 **Prompt Edit changes text, not image pixels.** After accepting each prompt, use SwarmUI's **Generate** button to make a new image. Your wording and images will vary with your models, seed, and settings.
 
@@ -164,9 +165,67 @@ Also check that details you still want, such as the sunglasses, shirt, skateboar
 
 ![Screenshot 15: Review highlighting the purple monster, suburban houses and lawns, and a flying saucer in the revised prompt.](../images/015.png)
 
-Click **Accept**, then **Generate**. The final example combines the new character and setting with the earlier clothing, accessories, and visual style.
+Click **Accept**, then **Generate**. This result combines the new character and setting with the earlier clothing, accessories, and visual style.
 
-![Screenshot 16: Final generated purple monster in sunglasses and a Hawaiian shirt, skateboarding through a suburban neighborhood beneath a flying saucer.](../images/016.png)
+![Screenshot 16: Generated purple monster in sunglasses and a Hawaiian shirt, skateboarding through a suburban neighborhood beneath a flying saucer.](../images/016.png)
+
+## 7. Use segmentation to remove and add details together
+
+At this point, I didn't like the lighting in the previous result. I knew there were specific things I wanted to remove from the prompt: dramatic backlighting, long shadows, and deep contrast. At the same time, I wanted to add a new direction: a warm, sunny day. I chose segmentation because it let me do both in one edit while keeping the monster, skateboard, and suburban scene in context.
+
+**Edit Segments** combines explicit exclusions with new instructions: turn off the phrases you no longer want, describe what to add or change, and review one combined rewrite. **Prompt Segmentation** identifies phrases in the prompt, not regions of the generated image.
+
+### Find the editable phrases
+
+Keep the positive prompt from the previous step. In **Prompt Segmentation**, leave **Segmentation System Prompt** set to **Default** and click **Segment Prompt**. This analyzes the text without changing it or generating an image.
+
+![Screenshot 17: The existing purple monster prompt with Segment Prompt outlined in the Prompt Segmentation card.](../images/seg-001.png)
+
+The positive prompt gains color-coded highlights, and matching chips appear under **Segments**. Colors identify categories such as Character, Clothing, Background, and Lighting. This example has 30 segments; your model may identify different phrases.
+
+![Screenshot 18: Color-coded phrases in the positive prompt and matching categorized chips in the expanded Segments panel.](../images/seg-002.png)
+
+### Open Edit Segments
+
+Click **Edit Segments** to work with the phrases and review a rewrite before applying it. Use this rather than **Delete Selected**, which applies removals after cleanup without a review dialog.
+
+![Screenshot 19: Edit Segments outlined above the categorized phrase chips.](../images/seg-003.png)
+
+The dialog opens with the highlighted **Original** prompt and an empty **Proposed** pane. All chips under **Segments to include** start active. Clicking a chip excludes that phrase from the rewrite; clicking it again restores it.
+
+![Screenshot 20: Edit Segments dialog before rewriting, with all phrase chips active and the Proposed pane empty.](../images/seg-004.png)
+
+### Exclude unwanted details and add new instructions
+
+With no filters active, click **Lighting** in the dialog's color legend to exclude the lighting chips together. In this example, that removes:
+
+- `dramatic backlighting`
+- `casts long shadows`
+- `deep contrast highlights the alien's silhouette`
+
+The excluded chips and their phrases in **Original** appear crossed out. Leave the other chips active so the model still has the character, action, setting, and style as context. If you use filters, the legend only toggles visible matches; clear the filters to check the whole category.
+
+In the dialog's instruction box, enter:
+
+```text
+relight the scene as a warm, sunny day
+```
+
+Click **Rewrite Segments**. The model receives the remaining text and your new instruction, rather than being asked to preserve the excluded lighting phrases.
+
+Review the diff. Here, the old lighting phrases are removed, and the proposal adds warm sunlight, golden reflections, and a warmer color palette. The rewrite can adjust related wording elsewhere in the prompt, so check the whole result rather than just the excluded phrases.
+
+![Screenshot 21: Lighting chips crossed out and a reviewed proposal adding warm lighting after the instruction "relight the scene as a warm, sunny day".](../images/seg-005.png)
+
+Use **Edit** beside **Proposed** to refine the wording, or **Regenerate** to try another version. Click **Accept** when satisfied; **Cancel** leaves the positive prompt unchanged.
+
+### Generate the relit scene
+
+After accepting, click SwarmUI's main **Generate** button. The new example has warm, golden lighting while retaining the purple monster, sunglasses, Hawaiian shirt, skateboard, neighborhood, and flying saucer.
+
+![Screenshot 22: Newly generated purple monster skateboarding in a suburban scene with warm golden sunlight and a flying saucer overhead.](../images/seg-006.png)
+
+This is still a new image generation, so the pose and framing can change too. Accepting the segment rewrite clears the old highlights; click **Segment Prompt** again if you want to work on another part of the revised prompt.
 
 ## Keep experimenting
 

@@ -18,7 +18,7 @@ Enter `A lighthouse on a rocky coast at noon` in the positive prompt. In **Edit 
 
 | Guide | What you can do |
 | --- | --- |
-| [Step-by-step tutorial](docs/tutorial.md) | Learn prompt creation, diff review, image generation, editing, Thinking, and Favorites through 16 screenshots. |
+| [Step-by-step tutorial](docs/tutorial.md) | Learn prompt creation, diff review, image generation, editing, Thinking, Favorites, and segmentation through 22 screenshots. |
 | [Edit Prompt](docs/edit-prompt.md) | Create or rewrite a prompt, describe an image, process sub-prompts, and undo changes. |
 | [Edit Selection](docs/edit-selection.md) | Rewrite just the words you select, optionally using a reference image. |
 | [Prompt Segmentation](docs/segmentation.md) | Highlight phrases, edit individual segments, or remove several at once. |
