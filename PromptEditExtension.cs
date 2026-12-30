@@ -605,7 +605,8 @@ public class PromptEditExtension : Extension
     private static string SegmentCategory(string label)
     {
         label = label.Trim();
-        if (label.Equals("Appearance", StringComparison.OrdinalIgnoreCase))
+        if (label.Equals("Appearance", StringComparison.OrdinalIgnoreCase)
+            || label.Equals("Physical trait", StringComparison.OrdinalIgnoreCase))
         {
             return "Character";
         }

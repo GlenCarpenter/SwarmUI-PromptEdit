@@ -47,7 +47,7 @@ Each highlighted Swarm section is rewritten independently using **Edit System Pr
 
 Use **Segmentation System Prompt → Edit** to [customize the instructions](options.md#manage-system-prompts). Keep the legend's category names: Character, Clothing, Action, Background, Lighting, Style, Composition, Objects, Text, Dialogue, and Other.
 
-**Character** includes physical traits such as hair, eyes, and fur. If a model labels these **Appearance**, Prompt Edit maps them to **Character**. Category names ignore capitalization and surrounding spaces. Unknown, missing, or invalid labels become **Other**.
+**Character** includes physical traits such as hair, eyes, and fur. Prompt Edit maps both **Appearance** and **Physical trait** to **Character**. Category names ignore capitalization and surrounding spaces. Unknown, missing, or invalid labels become **Other**.
 
 The default instructions distinguish words the viewer sees from words the viewer hears:
 
