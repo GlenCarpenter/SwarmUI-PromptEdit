@@ -89,6 +89,13 @@
     white-space: normal;
     overflow-wrap: anywhere;
 }
+.pp-reference-drop:not(:disabled):is(:hover, :focus-visible, .pp-dragover) {
+    border-color: var(--emphasis, Highlight);
+    border-style: solid;
+    background-color: var(--button-background-hover, ButtonFace);
+    color: var(--button-foreground-hover, ButtonText);
+    box-shadow: 0 0 0 2px var(--emphasis, Highlight);
+}
 .pp-reference-drop img {
     max-width: 40%;
     max-height: 6rem;

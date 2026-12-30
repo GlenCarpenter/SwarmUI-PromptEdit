@@ -986,12 +986,53 @@ async function run() {
     function dropFile(file, target = drop) {
         const dataTransfer = new DataTransfer();
         dataTransfer.items.add(file);
+        target.dispatchEvent(new DragEvent('dragenter', { dataTransfer, bubbles: true, cancelable: true }));
         target.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+        check(!target.classList.contains('pp-dragover'), 'clear the drop highlight after dropping a file');
+    }
+    function checkDropHighlight(target) {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['image'], 'drag.webp', { type: 'image/webp' }));
+        const drag = (type, element = target) =>
+            element.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+        drag('dragenter');
+        drag('dragover');
+        check(target.classList.contains('pp-dragover') && getComputedStyle(target).boxShadow !== 'none',
+            'highlight an enabled dropzone while dragging an image');
+        drag('dragenter', target.querySelector('span'));
+        drag('dragleave');
+        check(target.classList.contains('pp-dragover'), 'keep the highlight when moving onto dropzone children');
+        drag('dragleave', target.querySelector('span'));
+        check(!target.classList.contains('pp-dragover'), 'clear the highlight when leaving the whole dropzone');
+        target.disabled = true;
+        drag('dragenter');
+        drag('dragover');
+        check(!target.classList.contains('pp-dragover') && getComputedStyle(target).boxShadow === 'none',
+            'do not highlight a disabled dropzone');
+        drag('dragleave');
+        target.disabled = false;
     }
     edit('  ', 0);
     instruction('Show this dog on a skateboard. Describe the dog in detail.');
+    checkDropHighlight(drop);
     dropFile(new File(['not an image'], 'invalid.txt', { type: 'text/plain' }));
     check(errors.shift()?.includes('JPEG') && remove.hidden, 'reject unsupported references');
+    const webpCanvas = document.createElement('canvas');
+    webpCanvas.width = webpCanvas.height = 8;
+    const webp = await new Promise(resolve => webpCanvas.toBlob(resolve, 'image/webp'));
+    dropFile(new File([webp], 'browser.webp', { type: 'image/webp' }));
+    for (let i = 0; i < 30 && submit.disabled; i++) {
+        await wait();
+    }
+    const webpData = drop.querySelector('img').src;
+    check(webpData.startsWith('data:image/webp;base64,') && !remove.hidden,
+        'decode a browser-dragged WebP without changing its format');
+    const webpEdit = startPromptEdit();
+    check(webpEdit.input.promptimages.length === 1 && webpEdit.input.promptimages[0] === webpData,
+        'send a dropped WebP as one reference image');
+    webpEdit.reply({ completion: 'A dog riding a skateboard.' });
+    reviewCancel.click();
+    remove.click();
     const originalCanvas = document.createElement('canvas');
     originalCanvas.width = 2000;
     originalCanvas.height = 500;
@@ -1019,6 +1060,7 @@ async function run() {
     button.click();
     check(review.open && selectionDrop.querySelector('img').src === mainImage && !selectionRemove.hidden,
         'selection starts with the current edit reference');
+    checkDropHighlight(selectionDrop);
     submitSelection('Match the reference.');
     const inherited = requests.shift();
     check(inherited.input.promptimages.length === 1 && inherited.input.promptimages[0] === mainImage && inherited.input.selected === 'red dog'

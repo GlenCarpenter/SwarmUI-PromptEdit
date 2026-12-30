@@ -575,8 +575,11 @@ class PromptEditor {
         let preview = drop.querySelector('img');
         let label = drop.querySelector('span');
         let placeholder = label.textContent;
+        let dragDepth = 0;
         let reference = { container, drop, remove, reader: null, image: null };
         reference.set = (image = null) => {
+            dragDepth = 0;
+            drop.classList.remove('pp-dragover');
             reference.reader?.abort();
             reference.reader = null;
             reference.image = image;
@@ -649,14 +652,31 @@ class PromptEditor {
                 load(file.files);
             }
         });
-        drop.addEventListener('dragover', e => {
+        let dragOver = e => {
             e.preventDefault();
             e.stopPropagation();
-            e.dataTransfer.dropEffect = 'copy';
+            let ready = !drop.disabled && Array.from(e.dataTransfer.types).includes('Files');
+            e.dataTransfer.dropEffect = ready ? 'copy' : 'none';
+            drop.classList.toggle('pp-dragover', ready);
+        };
+        drop.addEventListener('dragenter', e => {
+            dragDepth++;
+            dragOver(e);
+        });
+        drop.addEventListener('dragover', dragOver);
+        drop.addEventListener('dragleave', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (!dragDepth) {
+                drop.classList.remove('pp-dragover');
+            }
         });
         drop.addEventListener('drop', e => {
             e.preventDefault();
             e.stopPropagation();
+            dragDepth = 0;
+            drop.classList.remove('pp-dragover');
             load(e.dataTransfer.files);
         });
         return reference;

@@ -452,9 +452,15 @@ public class PromptEditExtension : Extension
         {
             return 0;
         }
-        if (images.Count > maxImages || images.Any(image => image?.Type.MetaType != MediaMetaType.Image))
+        if (images.Count > maxImages)
         {
             throw new SwarmUserErrorException("Prompt Edit accepts up to 50 still images including both frames.");
+        }
+        if (images.Any(image => image is null
+            || (image.Type.MetaType != MediaMetaType.Image && image.Type.MetaType != MediaMetaType.Animation)
+            || image.ToMagickFrames.Count != 1))
+        {
+            throw new SwarmUserErrorException("Prompt Edit requires single-frame still images. Animated images, video, and audio are not supported.");
         }
         input.Set(T2IParamTypes.PromptImages, images);
         string sizing = ComfyUIBackendExtension.TextEncodedImage.Type.ID;
