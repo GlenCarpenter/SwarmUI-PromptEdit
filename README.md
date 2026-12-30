@@ -1,5 +1,7 @@
 # SwarmUI-PromptEdit
 
+![SwarmUI Prompt Edit showing editing controls, color-coded prompt segments, and generated image previews.](images/extension.png)
+
 Write and revise SwarmUI's positive prompt using natural-language instructions, reference images, highlighted phrases, or inline suggestions. Prompt Edit runs on your configured ComfyUI backend. No separate LLM server is required.
 
 ## What does this do?
