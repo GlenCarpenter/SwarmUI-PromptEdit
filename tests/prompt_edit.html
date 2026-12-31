@@ -16,7 +16,8 @@
 <input id="input_pedtemperature" type="number" step="0.01" value="0.45">
 <input id="input_pedtopp" type="number" step="0.01" value="0.90">
 <input id="input_pedsuggestionstypingdelayms" value="10">
-<select id="input_pedmodel"><option value="default">Same as the diffusion model</option><option value="test">test</option></select>
+<select id="input_pedmodel"><option value="default">Same as the diffusion model</option><option value="test">test</option><option value="hartsy:folder:q4">Native Q4</option></select>
+<select id="input_pedvisionprojector"><option>Auto</option><option value="folder:f16">mmproj-F16</option><option value="other:q8">Other model</option></select>
 <select id="input_pedsuggestionssystemprompt"><option>None</option><option selected>Default</option></select>
 <select id="input_pededitsystemprompt"><option>None</option><option selected>Default</option></select>
 <textarea id="input_pedsuggestionsadditionalinstructions"></textarea>
@@ -219,7 +220,7 @@ async function run() {
         && tab.textContent.includes('Suggestions System Prompt')
         && parameters.querySelector('.auto-input-name').textContent === 'Model', 'display clean labels in all cards');
     check(!document.querySelector('#main_inputs_area #auto-group-promptedit')
-        && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 17,
+        && tab.querySelectorAll('.pp-section').length === 3 && tab.querySelectorAll('.pp-section [id^=input_ped]').length === 18,
         'move toggle and all controls out of the sidebar without duplicates');
     check(getComputedStyle(tab.querySelector('.input-group-content')).display === 'grid' && groups.promptedit.visible,
         'closed sidebar state and sidebar filtering do not hide the tab controls');
@@ -630,8 +631,24 @@ async function run() {
     imageJobs(0);
     group.click();
     const model = document.getElementById('input_pedmodel');
+    const projector = document.getElementById('input_pedvisionprojector');
+    model.value = 'hartsy:folder:q4';
+    model.dispatchEvent(new Event('change'));
+    check(!projector.closest('.auto-input').hidden && !projector.options[1].hidden && projector.options[2].hidden
+        && document.getElementById('input_pedencodertype').closest('.auto-input').hidden, 'native projector choices are folder scoped');
+    projector.add(new Option('Unrelated', 'another:f16'));
+    await Promise.resolve();
+    check(projector.options[3].hidden, 'model refresh keeps projector choices folder scoped');
+    projector.value = 'folder:f16';
+    edit('a native suggestion', 19);
+    await wait();
+    const nativeSuggestion = requests.shift();
+    check(nativeSuggestion.input.pedmodel === 'hartsy:folder:q4' && nativeSuggestion.input.pedvisionprojector === 'folder:f16'
+        && !('model' in nativeSuggestion.input || 'qwenmodel' in nativeSuggestion.input), 'native generation is independent of ComfyUI model selection');
+    nativeSuggestion.reply({ completion: ' in the garden' });
     model.value = 'test';
     model.dispatchEvent(new Event('change'));
+    check(projector.value === 'Auto' && projector.closest('.auto-input').hidden, 'switching providers clears the native projector');
     edit('new prompt', 10);
     await wait();
     const explicit = requests.shift();

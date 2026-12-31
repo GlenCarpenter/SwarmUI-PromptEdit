@@ -23,7 +23,42 @@ Previewing, regenerating a text draft, cancelling, accepting inline suggestions,
 - **Encoder Type** applies only to separate encoders. **Auto** uses ComfyUI's default `stable_diffusion` loader mode for weight detection.
 - **Thinking** is off by default. Reasoning can consume part of the output budget.
 
-ComfyUI manages VRAM. Loading a different encoder may evict other models. Only one prediction or instruction-driven edit runs at a time per page.
+ComfyUI manages VRAM for its encoders. Loading a different encoder may evict other models. Only one prediction or instruction-driven edit runs at a time per page.
+
+## Native GGUF models
+
+Choose a **Hartsy** entry in **Model** for local inference instead of a ComfyUI workflow. This uses the [HartsyInference engine](https://github.com/HartsyAI/HartsyInference) NuGet package, not the separate Hartsy backend extension. Native models require **Basic Text Generation** in addition to the usual Prompt Edit permissions. CPU is the default.
+
+Put GGUF files under `llm` in any SwarmUI model root. Use one directory per model, keeping quantizations, any split parts and the matching vision projector together. For example:
+
+```text
+Models\llm\Qwen\Qwen3-VL-8B-Instruct\
+    Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+    Qwen3-VL-8B-Instruct-Q8_0.gguf
+    mmproj-F16.gguf
+```
+
+The model picker shows the source, subfolders and filename. Choose the desired quantization by filename. A complete `-00001-of-00002.gguf` set appears once, by its first file. A matching extension does not guarantee support for a particular architecture or quantization.
+
+For one reference image, **Vision Projector** defaults to **Auto** when the directory has one `mmproj` and one apparent model family. Otherwise choose the matching projector manually. The engine checks vision support; use a projector from the exact model release. Use ComfyUI for multiple reference images. Prompt Edit may create temporary links to isolate the selected weights and projector. On Windows, keep files on a writable NTFS volume if symbolic links are unavailable.
+
+### Additional folders and shared GPU
+
+An administrator can create `PromptEdit.json` in SwarmUI's data directory (normally `Data`) on the **server**. All fields are optional for CPU use. For example, to reuse an LM Studio library without copying files or starting LM Studio:
+
+```json
+{
+  "AdditionalDirectories": ["C:\\Users\\YOUR_NAME\\.lmstudio\\models", "D:\\AI\\GGUF"],
+  "Device": "cuda:0",
+  "SharedBackend": 0
+}
+```
+
+- Replace the paths with absolute model directories, not application folders. Each is scanned recursively as-is. Only expose trusted directories. SwarmUI model allow/deny rules apply to relative filenames. Ollama's manifest/blob storage is not scanned.
+- Use **Refresh Models** after changing files or configuration. Check the server log if a source is missing.
+- `Device` accepts `cpu`, `cuda:N` or `vulkan:N`. For GPU use, set `SharedBackend` to the **SwarmUI backend ID** of the ComfyUI instance using that GPU, not the GPU number. Verify both in **Server → Backends**. A remote machine's GPU cannot be shared this way.
+- This mode targets a single shared GPU. It waits for Swarm image work to drain and pauses new Swarm image dispatch across the server during native inference. Queued image work takes priority over automatic suggestions. It also checks the configured ComfyUI queue and available driver memory. If necessary, it requests model unloading (requires **Control Memory Cleaning**) and waits for enough memory before proceeding. The VRAM estimate is not a guarantee that every model fits.
+- Native weights are released after each request, including on cancellation, before image dispatch resumes. This favors memory safety over warm suggestion latency. The scheduler cannot prevent jobs sent directly to ComfyUI or other applications from starting. Do not run independent GPU clients on the shared card during inference.
 
 ## Tune sampling
 

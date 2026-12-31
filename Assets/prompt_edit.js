@@ -287,6 +287,27 @@ class PromptEditor {
         this.generateAfterEdit = getRequiredElementById('input_pedgenerateimageafteredit');
         this.layoutTab(panel);
         this.bindCardParameters(params);
+        const model = document.getElementById('input_pedmodel');
+        const projector = document.getElementById('input_pedvisionprojector');
+        const syncProvider = () => {
+            const native = model.value.startsWith('hartsy:');
+            document.getElementById('input_pedencodertype').closest('.auto-input').hidden = native;
+            projector.closest('.auto-input').hidden = !native;
+            const folder = model.value.split(':')[1];
+            for (const option of projector.options) {
+                option.hidden = option.value != 'Auto' && !option.value.startsWith(`${folder}:`);
+            }
+            if (projector.selectedOptions[0]?.hidden) {
+                projector.value = 'Auto';
+                triggerChangeFor(projector);
+            }
+        };
+        model.addEventListener('change', syncProvider, { signal: this.cardBindings.signal });
+        // A model refresh can replace the options without changing the selected ID.
+        const refreshed = new MutationObserver(syncProvider);
+        refreshed.observe(projector, { childList: true });
+        this.cardBindings.signal.addEventListener('abort', () => refreshed.disconnect(), { once: true });
+        syncProvider();
         document.getElementById('input_pedsuggestionsadditionalinstructions')?.addEventListener('input', this.onSuggestionChange);
         this.encoderOverrides = gen_param_types.filter(p => p.type == 'model' && p.subtype == 'Clip');
         for (let id of ['model', ...this.settings.map(p => p.id), ...this.encoderOverrides.map(p => p.id)]) {
@@ -428,7 +449,7 @@ class PromptEditor {
             parameters.textContent = translate('Parameters');
             options.append(parameters);
             addControls(options, 'Shared model. Segment Prompt uses fixed sampling with Thinking off.',
-                ['pedmodel', 'pedencodertype', 'pedthinking', 'pedgenerateimageafteredit']);
+                ['pedmodel', 'pedencodertype', 'pedvisionprojector', 'pedthinking', 'pedgenerateimageafteredit']);
             let advanced = document.createElement('details');
             advanced.innerHTML = '<summary>Advanced Settings</summary>';
             let controls = createDiv(null, 'pp-sampling');

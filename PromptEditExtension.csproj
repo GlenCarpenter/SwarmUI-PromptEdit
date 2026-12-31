@@ -3,4 +3,11 @@
         <AssemblyName>PromptEditExtension</AssemblyName>
     </PropertyGroup>
     <Import Project="../../SwarmUI.extension.props" />
+    <PropertyGroup>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Update="@(PackageReference)" ExcludeAssets="runtime" />
+        <PackageReference Include="HartsyInference.Engine" Version="[2.0.0-alpha.576]" />
+    </ItemGroup>
 </Project>

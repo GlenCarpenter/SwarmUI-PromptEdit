@@ -15,8 +15,8 @@ using System.Text.RegularExpressions;
 namespace PromptEdit;
 
 /// <summary>Edits the Generate prompt by instruction and optionally suggests inline changes.</summary>
-[API.APIClass("Prompt Edit: ComfyUI prompt editing and suggestions.")]
-public class PromptEditExtension : Extension
+[API.APIClass("Prompt Edit: prompt editing and suggestions.")]
+public partial class PromptEditExtension : Extension
 {
     private const string UseModelEncoder = "default";
     private const string ProgressKey = "pp_text_progress";
@@ -104,6 +104,9 @@ public class PromptEditExtension : Extension
 
     public override void OnInit()
     {
+        nativeModels = NativeModels.Load();
+        Program.ModelRefreshEvent += () => nativeModels = NativeModels.Load();
+        BackendHandler.CanTryFindNow.Add(nativeScheduling.CanDispatch);
         ScriptFiles.Add("Assets/prompt_review.js");
         ScriptFiles.Add("Assets/prompt_segments.js");
         ScriptFiles.Add("Assets/prompt_edit.js");
@@ -155,8 +158,10 @@ public class PromptEditExtension : Extension
             return param;
         }
         // Swarm derives IDs from names. Keep the registered prefix for saved values and hide it in the tab.
-        model = Register<string>(new("[PED] Model", "Use the diffusion model's text encoder if it supports text generation, or choose a separate encoder.",
-            UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session)]));
+        model = Register<string>(new("[PED] Model", "Use a ComfyUI text encoder or a native Hartsy GGUF.",
+            UseModelEncoder, GetValues: session => [$"{UseModelEncoder}///Same as the diffusion model", .. ModelsFor(session), .. nativeModels.Choices(session)]));
+        projector = Register<string>(new("[PED] Vision Projector", "For native GGUF image input. Auto requires one mmproj and one model family in the folder.",
+            "Auto", GetValues: session => ["Auto", .. nativeModels.Projectors(session)], ValidateValues: false));
         encoderType = Register<string>(new("[PED] Encoder Type",
             "Only used for a separate encoder. Leave Auto for weight detection, or choose the loader type required by your encoder.",
             "Auto", GetValues: _ => ["Auto", .. encoderTypes.Keys.Order()]));
@@ -1047,10 +1052,6 @@ public class PromptEditExtension : Extension
         {
             return new() { ["generation_active"] = true };
         }
-        if (WorkflowGenerator.RestrictCustomNodes)
-        {
-            return new() { ["error"] = "Prompt Edit needs Swarm's ComfyUI output nodes enabled." };
-        }
         try
         {
             T2IParamInput input = new(session);
@@ -1062,8 +1063,25 @@ public class PromptEditExtension : Extension
                 }
             }
             string name = input.Get(model, UseModelEncoder);
+            NativeModels catalog = nativeModels;
+            bool native = name.StartsWith(NativeModels.Prefix, StringComparison.Ordinal);
+            if (!native && WorkflowGenerator.RestrictCustomNodes)
+            {
+                return new() { ["error"] = "Prompt Edit needs Swarm's ComfyUI output nodes enabled." };
+            }
             T2IModel diffusionModel = null;
-            if (name == UseModelEncoder)
+            if (native)
+            {
+                if (!session.User.HasPermission(Permissions.BasicTextGeneration))
+                {
+                    return new() { ["error"] = "Native Prompt Edit requires permission to generate text." };
+                }
+                if (raw[model.Type.ID]?.ToString() != name || !catalog.Models.TryGetValue(name, out var entry) || !entry.Allowed(session.User))
+                {
+                    return new() { ["error"] = "The selected native model is unavailable. Refresh the model list." };
+                }
+            }
+            else if (name == UseModelEncoder)
             {
                 if (string.IsNullOrWhiteSpace(raw["model"]?.ToString()))
                 {
@@ -1229,6 +1247,11 @@ public class PromptEditExtension : Extension
             if (instructions is null && guidance.Length > 0)
             {
                 context = extra.Length > 0 ? $"{guidance.Trim()}\n\nPrompt:\n{context}" : $"{guidance.Trim()}\n{context}";
+            }
+            if (native)
+            {
+                return await CompleteNative(catalog.Config, catalog.Models[name], input, instructions is null ? null : instructions + guidance,
+                    context, editing, segmentationSource, imageCount, cancellation);
             }
             string loader = name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? "CLIPLoaderGGUF" : "CLIPLoader";
             string typeName = input.Get(encoderType);

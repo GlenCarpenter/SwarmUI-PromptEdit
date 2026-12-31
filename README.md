@@ -2,7 +2,7 @@
 
 ![SwarmUI Prompt Edit showing editing controls, color-coded prompt segments, and generated image previews.](images/extension.png)
 
-Write and revise SwarmUI's positive prompt using natural-language instructions, reference images, highlighted phrases, or inline suggestions. Prompt Edit runs on your configured ComfyUI backend. No separate LLM server is required.
+Write and revise SwarmUI's positive prompt using natural-language instructions, reference images, highlighted phrases, or inline suggestions. Prompt Edit uses ComfyUI by default or runs a local GGUF directly in SwarmUI with HartsyInference. No separate LLM server is required.
 
 ## What does this do?
 
@@ -25,9 +25,9 @@ Not every text encoder supports this. Ordinary CLIP-only encoders cannot generat
 
 1. Install this folder under `SwarmUI/src/Extensions/SwarmUI-PromptEdit`. Restart SwarmUI with recompilation and reload the browser.
 2. Open **Generate → Bottom Bar → Prompt Edit**. You need image generation and model parameter permissions.
-3. Under **Options → Parameters**, choose a model that supports text generation. **Same as the diffusion model** uses the current checkpoint's text encoder and enabled overrides. Ordinary CLIP-only encoders cannot generate text. You can also [choose a separate encoder](docs/options.md).
+3. Under **Options → Parameters**, choose a model that supports text generation. **Same as the diffusion model** uses the current checkpoint's text encoder and enabled overrides. Ordinary CLIP-only encoders cannot generate text. You can also [choose a separate encoder](docs/options.md) or [configure native GGUF models and GPU sharing](docs/options.md#native-gguf-models).
 
-Use a recent ComfyUI with `CLIPLoader`, `PrimitiveStringMultiline`, `TextGenerateV2` (or `TextGenerate` with system prompt support), and `SwarmAddSaveMetadataWS`. Install Swarm's common nodes on externally managed backends. GGUF files also require `CLIPLoaderGGUF` from ComfyUI-GGUF.
+For ComfyUI inference, use a recent ComfyUI with `CLIPLoader`, `PrimitiveStringMultiline`, `TextGenerateV2` (or `TextGenerate` with system prompt support), and `SwarmAddSaveMetadataWS`. Install Swarm's common nodes on externally managed backends. ComfyUI GGUF encoders also require `CLIPLoaderGGUF` from ComfyUI-GGUF. Native GGUF inference does not require these nodes.
 
 ## Try a first edit
 
