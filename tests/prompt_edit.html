@@ -120,7 +120,7 @@ const setCookie = (key, value) => cookies.set(key, value);
 const deleteCookie = key => cookies.delete(key);
 const getParamMemoryDays = () => 1;
 const genericRequest = (api, input, reply, depth, fail) => requests.push({ api, input, reply, fail });
-const permissions = { hasPermission: name => ['prompt_predict_edit_system_prompts', 'prompt_predict_edit_presets'].includes(name) };
+const permissions = { hasPermission: name => ['prompt_predict_edit_system_prompts', 'prompt_predict_edit_presets', 'edit_server_settings'].includes(name) };
 const $ = element => ({ modal(action) {
     if (action === 'show' || element.dispatchEvent(new Event('hide.bs.modal', { cancelable: true }))) {
         element.hidden = action === 'hide';
@@ -143,6 +143,7 @@ const showError = message => errors.push(message);
 </script>
 <script src="../Assets/prompt_review.js"></script>
 <script src="../Assets/prompt_segments.js"></script>
+<script src="../Assets/native_settings.js"></script>
 <script src="../Assets/prompt_edit.js"></script>
 <script src="../Assets/system_prompts.js"></script>
 <script>
@@ -248,6 +249,39 @@ async function run() {
         }
     }
     checkNativePicker(favoritePicker);
+    advanced.querySelector('#pp_native_settings').click();
+    const settingsRequest = requests.shift();
+    check(settingsRequest.api === 'PromptEditNativeSettings', 'load native settings only when requested');
+    settingsRequest.reply({ defaults: ['C:\\Models\\llm'], directories: ['C:\\Old'], locations: ['D:\\'], device: 'cpu',
+        backend: null, backends: [{ id: 0, title: 'Local' }] });
+    const nativeDialog = document.querySelector('#pp_native');
+    const field = id => nativeDialog.querySelector(`#pp_${id}`);
+    check(nativeDialog.open && field('gpu_options').hidden, 'native model settings opens in CPU mode');
+    checkNativePicker(field('device'));
+    nativeDialog.querySelector('.pp-directories button').click();
+    field('add_directory').click();
+    field('locations').value = 'D:\\';
+    triggerChangeFor(field('locations'));
+    const browse = requests.shift();
+    check(browse.api === 'PromptEditBrowseFolders' && browse.input.path === 'D:\\', 'browse server drives');
+    browse.reply({ path: 'D:\\', parent: null, folders: [{ name: 'Models', path: 'D:\\Models' }] });
+    field('folders').querySelector('button').click();
+    requests.shift().reply({ path: 'D:\\Models', parent: 'D:\\', folders: [] });
+    field('folder_use').click();
+    requests.shift().reply({ path: 'D:\\Models', parent: 'D:\\', folders: [] });
+    field('device').value = 'cuda';
+    triggerChangeFor(field('device'));
+    field('backend').value = '0';
+    nativeDialog.querySelector('form').requestSubmit();
+    const saveNative = requests.shift();
+    check(saveNative.api === 'PromptEditSaveNativeSettings' && saveNative.input.device === 'cuda:0' && saveNative.input.backend === 0
+        && saveNative.input.directories.length === 1 && saveNative.input.directories[0] === 'D:\\Models',
+        'save selected server directory and GPU without sending default or removed directories');
+    saveNative.fail('Folder unavailable');
+    check(nativeDialog.open && nativeDialog.querySelector('[role=alert]').textContent === 'Folder unavailable', 'failed saves preserve changes');
+    nativeDialog.querySelector('form').requestSubmit();
+    requests.shift().reply({ models: 2 });
+    check(!nativeDialog.open, 'successful save closes settings');
     const mainDraft = editCard.querySelector('#pp_edit_instruction');
     const previousDraft = mainDraft.value;
     favoritePicker.value = 'Shorten';

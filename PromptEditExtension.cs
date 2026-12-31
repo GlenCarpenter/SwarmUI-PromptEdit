@@ -104,14 +104,18 @@ public partial class PromptEditExtension : Extension
 
     public override void OnInit()
     {
-        nativeModels = NativeModels.Load();
-        Program.ModelRefreshEvent += () => nativeModels = NativeModels.Load();
+        RefreshNativeModels();
+        Program.ModelRefreshEvent += RefreshNativeModels;
         BackendHandler.CanTryFindNow.Add(nativeScheduling.CanDispatch);
         ScriptFiles.Add("Assets/prompt_review.js");
         ScriptFiles.Add("Assets/prompt_segments.js");
+        ScriptFiles.Add("Assets/native_settings.js");
         ScriptFiles.Add("Assets/prompt_edit.js");
         ScriptFiles.Add("Assets/system_prompts.js");
         StyleSheetFiles.Add("Assets/prompt_edit.css");
+        API.RegisterAPICall(PromptEditNativeSettings, false, Permissions.EditServerSettings);
+        API.RegisterAPICall(PromptEditBrowseFolders, false, Permissions.EditServerSettings);
+        API.RegisterAPICall(PromptEditSaveNativeSettings, true, Permissions.EditServerSettings);
         API.RegisterAPICall(PromptPredictComplete, false, Permissions.BasicImageGeneration);
         API.RegisterAPICall(PromptPredictCancel, false, Permissions.BasicImageGeneration);
         API.RegisterAPICall(PromptPredictListSystemPrompts, false, Permissions.BasicImageGeneration);

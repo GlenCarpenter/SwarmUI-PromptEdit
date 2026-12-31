@@ -45,47 +45,81 @@ internal sealed class NativeModels
     private static string Key(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..20];
     internal Settings Config { get; private init; } = new();
     internal Dictionary<string, Model> Models { get; } = [];
+    private static string ConfigPath => Path.Combine(Program.DataDir, "PromptEdit.json");
+    internal static IEnumerable<string> DefaultDirectories => Program.ServerSettings.Paths.ActualModelRoots.Select(r => Path.Combine(r, "llm"));
+
+    internal static Settings ReadSettings() => File.Exists(ConfigPath)
+        ? JsonConvert.DeserializeObject<Settings>(File.ReadAllText(ConfigPath), new JsonSerializerSettings { MissingMemberHandling = MissingMemberHandling.Error })
+            ?? throw new InvalidDataException("Empty configuration.")
+        : new();
 
     internal static NativeModels Load()
     {
-        string path = Path.Combine(Program.DataDir, "PromptEdit.json");
         try
         {
-            Settings config = File.Exists(path)
-                ? JsonConvert.DeserializeObject<Settings>(File.ReadAllText(path), new JsonSerializerSettings { MissingMemberHandling = MissingMemberHandling.Error })
-                    ?? throw new InvalidDataException("Empty configuration.")
-                : new();
-            if (config.Device is null || !Regex.IsMatch(config.Device, @"^(cpu|(?:cuda|vulkan):\d+)$")
-                || (config.Device != "cpu" && config.SharedBackend is null))
-            {
-                throw new InvalidDataException("Use cpu, or cuda:N / vulkan:N with a SharedBackend ID.");
-            }
-            string[] extra = config.AdditionalDirectories ?? [];
-            if (extra.Any(folder => string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder)))
-            {
-                throw new InvalidDataException("AdditionalDirectories requires absolute paths.");
-            }
-            NativeModels catalog = new() { Config = config };
-            int index = 0;
-            foreach (string root in Program.ServerSettings.Paths.ActualModelRoots.Select(r => Path.Combine(r, "llm")).Concat(extra).Distinct())
-            {
-                index++;
-                if (Directory.Exists(root))
-                {
-                    string source = extra.Contains(root) ? $"External {Array.IndexOf(extra, root) + 1}" : $"SwarmUI {index}";
-                    catalog.Scan(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), source);
-                }
-                else if (extra.Contains(root))
-                {
-                    Logs.Warning($"[Prompt Edit] Cannot access model directory: {root}");
-                }
-            }
-            return catalog;
+            return Build(ReadSettings());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
         {
-            Logs.Error($"[Prompt Edit] Native models disabled. Check {path}: {ex.Message}");
+            Logs.Error($"[Prompt Edit] Native models disabled. Check {ConfigPath}: {ex.Message}");
             return new();
+        }
+    }
+
+    internal static string DirectoryPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+        {
+            throw new InvalidDataException("Enter an absolute server directory path.");
+        }
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    }
+
+    private static NativeModels Build(Settings config, bool saving = false)
+    {
+        if (config.Device is null || !Regex.IsMatch(config.Device, @"\A(cpu|(?:cuda|vulkan):[0-9]+)\z")
+            || (config.Device != "cpu" && config.SharedBackend is null))
+        {
+            throw new InvalidDataException("Use cpu, or cuda:N / vulkan:N with a SharedBackend ID.");
+        }
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        string[] defaults = [.. DefaultDirectories.Select(DirectoryPath).Distinct(comparer)];
+        string[] extra = [.. (config.AdditionalDirectories ?? []).Select(DirectoryPath).Except(defaults, comparer)];
+        NativeModels catalog = new() { Config = new() { Device = config.Device, SharedBackend = config.SharedBackend, AdditionalDirectories = extra } };
+        int index = 0;
+        foreach (string root in defaults.Concat(extra))
+        {
+            bool external = index >= defaults.Length;
+            index++;
+            if (Directory.Exists(root))
+            {
+                catalog.Scan(root, external ? $"External {index - defaults.Length}" : $"SwarmUI {index}");
+            }
+            else if (external)
+            {
+                if (saving)
+                {
+                    throw new InvalidDataException($"Cannot access model directory: {root}");
+                }
+                Logs.Warning($"[Prompt Edit] Cannot access model directory: {root}");
+            }
+        }
+        return catalog;
+    }
+
+    internal static NativeModels Save(Settings config)
+    {
+        NativeModels catalog = Build(config, saving: true);
+        string temporary = $"{ConfigPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonConvert.SerializeObject(catalog.Config, Formatting.Indented));
+            File.Move(temporary, ConfigPath, overwrite: true);
+            return catalog;
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 

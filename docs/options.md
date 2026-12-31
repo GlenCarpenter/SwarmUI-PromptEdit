@@ -44,19 +44,16 @@ For one reference image, **Vision Projector** defaults to **Auto** when the dire
 
 ### Additional folders and shared GPU
 
-An administrator can create `PromptEdit.json` in SwarmUI's data directory (normally `Data`) on the **server**. All fields are optional for CPU use. For example, to reuse an LM Studio library without copying files or starting LM Studio:
+With **Edit Server Settings** permission, open **Options → Advanced Settings → Native Model Settings**. Changes apply to everyone on the SwarmUI server.
 
-```json
-{
-  "AdditionalDirectories": ["C:\\Users\\YOUR_NAME\\.lmstudio\\models", "D:\\AI\\GGUF"],
-  "Device": "cuda:0",
-  "SharedBackend": 0
-}
-```
+1. Click **Add models directory**. Pick a drive, your server account's home folder or its LM Studio models folder if detected. Open subfolders, or paste an absolute server path and click **Open**. This picker shows folders, not files on the browser's computer.
+2. Click **Add this folder**. Repeat for additional libraries. **Remove** stops scanning a directory without deleting files. SwarmUI's default `llm` folders stay included.
+3. Leave **Inference device** on **CPU**, or select **CUDA** or **Vulkan**, enter the **GPU number** and choose the **Shared ComfyUI backend** running on that GPU. A remote machine's GPU cannot be shared this way.
+4. Click **Save and rescan**. Prompt Edit updates the model picker and saves the settings in SwarmUI's data directory automatically. Existing `PromptEdit.json` settings are read when you open the dialog. Use **Refresh Models** after adding more files.
 
-- Replace the paths with absolute model directories, not application folders. Each is scanned recursively as-is. Only expose trusted directories. SwarmUI model allow/deny rules apply to relative filenames. Ollama's manifest/blob storage is not scanned.
-- Use **Refresh Models** after changing files or configuration. Check the server log if a source is missing.
-- `Device` accepts `cpu`, `cuda:N` or `vulkan:N`. For GPU use, set `SharedBackend` to the **SwarmUI backend ID** of the ComfyUI instance using that GPU, not the GPU number. Verify both in **Server → Backends**. A remote machine's GPU cannot be shared this way.
+Only include trusted directories. SwarmUI model allow/deny rules apply to relative filenames. LM Studio does not need to run. Ollama's manifest/blob storage is not scanned.
+
+**GPU sharing**
 - This mode targets a single shared GPU. It waits for Swarm image work to drain and pauses new Swarm image dispatch across the server during native inference. Queued image work takes priority over automatic suggestions. It also checks the configured ComfyUI queue and available driver memory. If necessary, it requests model unloading (requires **Control Memory Cleaning**) and waits for enough memory before proceeding. The VRAM estimate is not a guarantee that every model fits.
 - Native weights are released after each request, including on cancellation, before image dispatch resumes. This favors memory safety over warm suggestion latency. The scheduler cannot prevent jobs sent directly to ComfyUI or other applications from starting. Do not run independent GPU clients on the shared card during inference.
 

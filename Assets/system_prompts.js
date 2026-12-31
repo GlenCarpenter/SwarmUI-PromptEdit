@@ -3,7 +3,7 @@ class InstructionFavorites {
         // Swarm intercepts selects on document capture and puts its menu behind native dialogs.
         for (const type of ['mousedown', 'mouseup', 'click']) {
             window.addEventListener(type, event => {
-                if (event.target instanceof HTMLSelectElement && event.target.classList.contains('pp-favorite-picker')) {
+                if (event.target instanceof HTMLSelectElement && event.target.matches('.pp-favorite-picker, #pp_native select')) {
                     event.stopPropagation();
                 }
             }, true);

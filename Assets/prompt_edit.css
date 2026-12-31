@@ -489,7 +489,7 @@ button.prompt-predict-preview:disabled {
     max-width: 100%;
     margin-inline-start: auto;
 }
-#pp_review, #pp_favorites {
+#pp_review, #pp_favorites, #pp_native {
     width: min(94vw, 78rem);
     max-width: 94vw;
     max-height: 92vh;
@@ -505,12 +505,43 @@ button.prompt-predict-preview:disabled {
     width: min(94vw, 34rem);
     padding: 1rem;
 }
-#pp_favorites form, #pp_favorites label {
+#pp_native {
+    width: min(94vw, 40rem);
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+#pp_native fieldset {
+    border: none;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+#pp_native .pp-directories span {
+    flex: 1;
+}
+#pp_folder_picker, #pp_folders {
+    padding: 0.5rem;
+    border: 1px solid var(--light-border, gray);
+    border-radius: 0.4rem;
+}
+#pp_folders {
+    max-height: 22vh;
+    overflow-y: auto;
+}
+#pp_folders button {
+    text-align: start;
+    white-space: normal;
+}
+#pp_native [hidden] {
+    display: none !important;
+}
+#pp_favorites form, #pp_favorites label,
+#pp_native :is(form, fieldset, label, .pp-directories, #pp_folder_picker, #pp_folders, #pp_gpu_options) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
 }
-#pp_favorites :is(select, input, textarea) {
+#pp_favorites :is(select, input, textarea), #pp_native :is(select, input) {
     min-width: 0;
     width: 100%;
     box-sizing: border-box;
@@ -518,7 +549,7 @@ button.prompt-predict-preview:disabled {
 #pp_favorites button:first-child {
     margin-inline-end: auto;
 }
-#pp_review::backdrop, #pp_favorites::backdrop {
+#pp_review::backdrop, #pp_favorites::backdrop, #pp_native::backdrop {
     background: rgb(0 0 0 / 55%);
 }
 #pp_review [hidden] {

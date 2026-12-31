@@ -455,6 +455,15 @@ class PromptEditor {
             let controls = createDiv(null, 'pp-sampling');
             this.addParameterControls(panel, controls, ['pedtemperature', 'pedtopk', 'pedtopp', 'pedminp', 'pedrepetitionpenalty'], displayNames);
             advanced.append(controls);
+            if (permissions.hasPermission('edit_server_settings')) {
+                const settings = document.createElement('button');
+                settings.type = 'button';
+                settings.className = 'basic-button';
+                settings.id = 'pp_native_settings';
+                settings.textContent = translate('Native Model Settings...');
+                settings.onclick = () => openPromptEditNativeSettings(settings);
+                controls.append(settings);
+            }
             options.append(advanced);
 
             let label = document.createElement('label');
