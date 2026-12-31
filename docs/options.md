@@ -46,6 +46,8 @@ The bundled Hartsy version does not support `inkling2_loop` models such as Inkli
 
 For one reference image, **Vision Projector** defaults to **Auto** when the directory has one `mmproj` and one apparent model family. Otherwise choose the matching projector manually. The engine checks vision support; use a projector from the exact model release. Use ComfyUI for multiple reference images. Prompt Edit may create temporary links to isolate the selected weights and projector. On Windows, keep files on a writable NTFS volume if symbolic links are unavailable.
 
+The bundled Hartsy version cannot process Pixtral projectors, including those shipped with Ministral 3. Prompt Edit checks the selected projector before loading the model. For text-only requests, leave the `mmproj` in place and omit the reference image.
+
 ### Additional folders and shared GPU
 
 With **Edit Server Settings** permission, open **Options → Advanced Settings → Native Model Settings**. Changes apply to everyone on the SwarmUI server.

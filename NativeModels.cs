@@ -38,7 +38,30 @@ internal sealed class NativeModels
             {
                 throw new SwarmUserErrorException("Select a compatible mmproj from the model's folder for image input.");
             }
+            ValidateProjector(file);
             return file;
+        }
+    }
+
+    private static void ValidateProjector(string file)
+    {
+        string type;
+        try
+        {
+            using GgufLoader header = new();
+            header.Load(file, reuseHeaders: true);
+            type = header.Metadata.GetString("clip.projector_type");
+        }
+        catch (Exception ex) when (ex is HartsyInferenceException or IOException or UnauthorizedAccessException
+            or InvalidDataException or ArgumentException or OverflowException)
+        {
+            Logs.Warning($"[Prompt Edit] Cannot read vision projector {file}: {ex.Message}");
+            throw new SwarmUserErrorException("Cannot read the selected vision projector. Check the mmproj file and refresh models.");
+        }
+        // Hartsy routes Pixtral to SigLIP, which expects learned position embeddings.
+        if (string.Equals(type, "pixtral", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SwarmUserErrorException("This Hartsy version does not support Pixtral vision projectors. Remove the reference image for text-only use or choose a different vision model.");
         }
     }
 
