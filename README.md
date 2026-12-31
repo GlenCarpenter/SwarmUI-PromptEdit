@@ -15,7 +15,7 @@ You can:
 - **Start from an idea.** Enter `a dog riding a skateboard` and generate a complete positive prompt from scratch.
 - **Develop the scene through edits.** Ask for sunglasses, a different character, or warmer lighting without having to rewrite the whole description yourself.
 - **Remove and add details together.** Use segmentation to exclude specific phrases you no longer want, then provide instructions for their replacement in the same rewrite.
-- **Use a reference image.** With a vision-capable model, describe an image or use it to guide changes to your prompt.
+- **Use reference images.** Describe an image or guide an edit. With a multi-image ComfyUI model, combine details from numbered references.
 
 The goal is not simply to make prompts longer. It is to make them easier to build, revise, and control. By default, whole-prompt edits show a highlighted diff so you can inspect what changed, adjust the proposal, and accept or cancel it. **These are edits to the prompt, not to image pixels.** Generate a new image from the accepted text to see the result.
 

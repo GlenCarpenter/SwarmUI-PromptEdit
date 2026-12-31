@@ -96,10 +96,46 @@
     color: var(--button-foreground-hover, ButtonText);
     box-shadow: 0 0 0 2px var(--emphasis, Highlight);
 }
-.pp-reference-drop img {
-    max-width: 40%;
-    max-height: 6rem;
+.pp-reference-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+    gap: 0.5rem;
+    min-width: 0;
+    max-height: 35vh;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.pp-reference-gallery:empty {
+    display: none;
+}
+.pp-reference-gallery > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.2rem;
+    padding: 0.35rem;
+    border: 1px solid currentColor;
+    border-radius: 0.4rem;
+    text-align: center;
+    min-width: 0;
+    cursor: grab;
+}
+.pp-reference-gallery :is(strong, img, span) {
+    grid-column: 1 / -1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.pp-reference-gallery img {
+    width: 100%;
+    height: 5rem;
     object-fit: contain;
+}
+.pp-reference-gallery button {
+    min-width: 0;
+    padding: 0.15rem;
+    font-size: 0.85rem;
 }
 .pp-system-prompt-modal textarea {
     resize: none;

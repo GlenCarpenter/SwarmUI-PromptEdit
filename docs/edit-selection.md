@@ -27,4 +27,4 @@ The replacement must be nonempty and cannot contain Swarm tags. **Undo** restore
 
 The dialog starts with the [Edit Prompt reference](edit-prompt.md#use-a-reference-image), if present. With a vision-capable model, drop a JPEG, PNG, or WebP into the dialog or paste an image with **Ctrl/Cmd+V** in its instruction box or focused dropzone. Try `Match the dog's markings to the reference.`
 
-Replacing or removing the image affects only this selection. **Regenerate** reuses the displayed reference. Closing the dialog discards local image changes.
+Adding, replacing, reordering or removing images affects only this selection. With a multi-image ComfyUI model, refer to the numbered images in your instructions. **Regenerate** reuses the displayed references in order. Closing the dialog discards local image changes.

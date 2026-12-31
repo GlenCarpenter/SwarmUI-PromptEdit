@@ -268,7 +268,7 @@ class PromptEditor {
         }
         this.clear();
         this.promptEdit = { original: this.box.value, selection: { start, end }, instruction: '' };
-        this.review.reference.set(this.reference.image);
+        this.review.reference.set(this.reference.images);
         this.review.render(this.promptEdit);
         this.updateEditControls();
     }
@@ -593,83 +593,155 @@ class PromptEditor {
 
     bindReferenceImage(container, instruction, onChange) {
         container.innerHTML = `
-            <input type="file" id="${container.id}_file" accept="image/jpeg,image/png,image/webp" hidden>
+            <input type="file" id="${container.id}_file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+            <fieldset class="pp-reference-gallery" aria-label="Ordered reference images"></fieldset>
             <button type="button" id="${container.id}_drop" class="basic-button pp-reference-drop">
-                <img alt="Reference preview" hidden>
-                <span>Drop an image, paste into instructions, or click to browse (vision model required)</span>
+                <span>Drop images, paste into instructions, or click to browse (vision model required)</span>
             </button>
-            <button type="button" class="basic-button" id="${container.id}_remove" hidden>Remove reference</button>`;
+            <button type="button" class="basic-button" id="${container.id}_remove" hidden>Clear references</button>`;
         let file = container.querySelector('input');
         let drop = container.querySelector('.pp-reference-drop');
         let remove = container.querySelector(`#${container.id}_remove`);
-        let preview = drop.querySelector('img');
+        let gallery = container.querySelector('fieldset');
         let label = drop.querySelector('span');
         let placeholder = label.textContent;
         let dragDepth = 0;
-        let reference = { container, drop, remove, reader: null, image: null };
-        reference.set = (image = null) => {
+        let replaceIndex = -1;
+        let dragged = null;
+        let reference = { container, drop, remove, gallery, reader: null, images: [] };
+        let browse = (index = -1) => {
+            replaceIndex = index;
+            file.multiple = index < 0;
+            file.click();
+        };
+        let change = images => {
+            reference.set(images);
+            onChange();
+        };
+        let move = (from, to) => {
+            if (from === to || gallery.disabled) {
+                return;
+            }
+            let images = [...reference.images];
+            images.splice(to, 0, ...images.splice(from, 1));
+            change(images);
+        };
+        reference.set = (images = []) => {
             dragDepth = 0;
+            dragged = null;
             drop.classList.remove('pp-dragover');
-            reference.reader?.abort();
+            if (reference.reader) {
+                reference.reader.abort();
+                drop.disabled = false;
+            }
             reference.reader = null;
-            reference.image = image;
-            if (image) {
-                preview.src = image.data;
-            }
-            else {
-                preview.removeAttribute('src');
-            }
-            preview.hidden = remove.hidden = !image;
-            label.textContent = image ? image.name : placeholder;
+            reference.images = images;
+            gallery.disabled = drop.disabled;
+            gallery.replaceChildren();
+            images.forEach((image, index) => {
+                let card = document.createElement('div');
+                let number = `Image ${index + 1}`;
+                card.innerHTML = `<strong>${number}</strong><img draggable="false"><span></span>`;
+                card.querySelector('img').src = image.data;
+                card.querySelector('img').alt = number;
+                card.querySelector('span').textContent = card.title = image.name;
+                card.draggable = true;
+                card.ondragstart = e => {
+                    if (gallery.disabled) {
+                        e.preventDefault();
+                        return;
+                    }
+                    dragged = index;
+                    e.dataTransfer.setData('application/x-promptedit-reference', String(index));
+                    e.dataTransfer.effectAllowed = 'move';
+                };
+                card.ondragend = () => dragged = null;
+                card.ondragover = e => {
+                    if (dragged !== null && !gallery.disabled) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.dataTransfer.dropEffect = 'move';
+                    }
+                };
+                card.ondrop = e => {
+                    if (dragged !== null) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        move(dragged, index);
+                    }
+                };
+                let action = (text, title, click, disabled = false) => {
+                    let button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'basic-button';
+                    button.textContent = text;
+                    button.title = `${title} ${number}`;
+                    button.setAttribute('aria-label', button.title);
+                    button.disabled = disabled;
+                    button.onclick = click;
+                    card.append(button);
+                };
+                action('←', 'Move earlier:', () => move(index, index - 1), index === 0);
+                action('→', 'Move later:', () => move(index, index + 1), index === images.length - 1);
+                action('Replace', 'Replace', () => browse(index));
+                action('Remove', 'Remove', () => change(images.filter((_, i) => i !== index)));
+                gallery.append(card);
+            });
+            remove.hidden = !images.length;
+            label.textContent = images.length ? 'Add images · Refer to Image 1, Image 2, etc. in your instructions' : placeholder;
             file.value = '';
         };
-        let load = files => {
-            if (drop.disabled) {
+        let load = async (files, index = -1) => {
+            if (drop.disabled || reference.reader || !files.length) {
                 return;
             }
-            let image = files[0];
-            if (files.length != 1 || !['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) {
-                file.value = '';
-                showError('Choose one JPEG, PNG or WebP reference image.');
+            let batch = Array.from(files);
+            file.value = '';
+            if (batch.some(image => !['image/jpeg', 'image/png', 'image/webp'].includes(image.type))) {
+                showError('Choose JPEG, PNG or WebP reference images.');
                 return;
             }
-            reference.set();
+            if (reference.images.length + batch.length - (index < 0 ? 0 : 1) > 50) {
+                showError('Choose up to 50 reference images.');
+                return;
+            }
+            let images = [...reference.images];
             let reader = reference.reader = new FileReader();
-            label.textContent = 'Loading reference...';
+            gallery.disabled = drop.disabled = true;
             remove.hidden = false;
             onChange();
-            let fail = () => {
-                if (reader == reference.reader) {
-                    reference.set();
-                    onChange();
+            try {
+                for (let [i, image] of batch.entries()) {
+                    label.textContent = `Loading reference ${i + 1} of ${batch.length}...`;
+                    let preview = new Image();
+                    preview.src = await new Promise((resolve, reject) => {
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = reader.onabort = reject;
+                        reader.readAsDataURL(image);
+                    });
+                    await preview.decode();
+                    if (reader !== reference.reader) {
+                        return;
+                    }
+                    images[index < 0 ? images.length : index] = { data: this.resizeReferenceImage(preview, image.type), name: image.name };
+                }
+            }
+            catch (error) {
+                if (reader === reference.reader) {
+                    change(reference.images);
                     showError('Could not read or resize the reference image.');
                 }
-            };
-            reader.onerror = fail;
-            reader.onload = () => {
-                preview.src = reader.result;
-                preview.decode().then(() => {
-                    if (reader != reference.reader) {
-                        return;
-                    }
-                    return this.resizeReferenceImage(preview, image.type);
-                }).then(data => {
-                    if (reader != reference.reader) {
-                        return;
-                    }
-                    reference.set({ data, name: image.name });
-                    onChange();
-                }, fail);
-            };
-            reader.readAsDataURL(image);
+                return;
+            }
+            change(images);
         };
         remove.addEventListener('click', () => {
             reference.set();
             onChange();
         });
-        drop.addEventListener('click', () => file.click());
+        drop.addEventListener('click', () => browse());
         let paste = e => {
-            if (e.clipboardData?.files.length && !container.hidden && !drop.disabled) {
+            if (e.clipboardData?.files.length && !container.hidden) {
                 e.preventDefault();
                 e.stopPropagation();
                 load(e.clipboardData.files);
@@ -679,7 +751,7 @@ class PromptEditor {
         instruction.addEventListener('paste', paste);
         file.addEventListener('change', () => {
             if (file.files.length) {
-                load(file.files);
+                load(file.files, replaceIndex);
             }
         });
         let dragOver = e => {
@@ -766,11 +838,11 @@ class PromptEditor {
             this.editSubmit.textContent = action;
         }
         setPromptEditBusy(this.editStatus, !!(this.promptEdit?.pending || this.promptEdit?.running));
-        let ready = this.reference.image || (!this.describingImage && this.editInstruction.value.trim());
+        let ready = this.reference.images.length || (!this.describingImage && this.editInstruction.value.trim());
         this.editSubmit.disabled = !!this.promptEdit?.segments || !!this.promptEdit?.selection || !!this.reference.reader || !ready;
         this.editInstruction.placeholder = this.describingImage
             ? 'Add a reference image. Optional: specify details to focus on.'
-            : this.reference.image ? 'Optional: add instructions, or use the system prompt and reference image.'
+            : this.reference.images.length ? 'Optional: add instructions, or use the system prompt and reference images.'
             : creating ? 'Describe the new prompt to create.' : 'Describe the changes to make.';
     }
 
@@ -904,7 +976,7 @@ class PromptEditor {
             return;
         }
         let instruction = this.editInstruction.value.trim();
-        if ((!instruction && !this.reference.image) || instruction.length > 8192 || this.box.value.length > 8192) {
+        if ((!instruction && !this.reference.images.length) || instruction.length > 8192 || this.box.value.length > 8192) {
             showError('Enter instructions or add a reference image. The prompt and instructions can each contain up to 8192 characters.');
             return;
         }
@@ -912,7 +984,7 @@ class PromptEditor {
         if (!input) {
             return;
         }
-        this.editQueue.push({ input, image: this.reference.image, instruction, pending: true, createNew: this.createNewPrompt.checked && !this.describingImage,
+        this.editQueue.push({ input, images: this.reference.images, instruction, pending: true, createNew: this.createNewPrompt.checked && !this.describingImage,
             autoApply: this.editAutoApply.checked, processSubPrompts: this.editSubPrompts.checked });
         this.nextPromptEdit();
     }
@@ -972,13 +1044,20 @@ class PromptEditor {
             return;
         }
         let input = edit.input;
-        let image = edit.selection ? this.review.reference.image : edit.image;
-        input.pedsuggestionsuseimages = !!image;
-        if (image) {
-            input.promptimages = [image.data];
+        let images = edit.selection ? this.review.reference.images : edit.images ?? [];
+        if (images.length > 1 && input.pedmodel.startsWith('hartsy:')) {
+            this.reportEditError('Native GGUF vision accepts one reference image. Remove extra images or select a ComfyUI encoder.');
+            return;
+        }
+        input.pedsuggestionsuseimages = images.length > 0;
+        if (images.length) {
+            input.promptimages = images.map(image => image.data);
+        }
+        else {
+            delete input.promptimages;
         }
         let describing = !edit.selection && !edit.segments && input.pededitsystemprompt === 'Image-to-Text';
-        if (describing && !image) {
+        if (describing && !images.length) {
             this.reportEditError('Image-to-Text requires a reference image.');
             return;
         }

@@ -1033,10 +1033,13 @@ async function run() {
     edit('A dog balancing on a skateboard.', 0);
 
     const drop = document.getElementById('pp_reference_drop');
+    const gallery = drop.parentElement.querySelector('.pp-reference-gallery');
     const remove = document.getElementById('pp_reference_remove');
     function dropFile(file, target = drop) {
         const dataTransfer = new DataTransfer();
-        dataTransfer.items.add(file);
+        for (let item of [file].flat()) {
+            dataTransfer.items.add(item);
+        }
         target.dispatchEvent(new DragEvent('dragenter', { dataTransfer, bubbles: true, cancelable: true }));
         target.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
         check(!target.classList.contains('pp-dragover'), 'clear the drop highlight after dropping a file');
@@ -1075,7 +1078,7 @@ async function run() {
     for (let i = 0; i < 30 && submit.disabled; i++) {
         await wait();
     }
-    const webpData = drop.querySelector('img').src;
+    const webpData = gallery.querySelector('img').src;
     check(webpData.startsWith('data:image/webp;base64,') && !remove.hidden,
         'decode a browser-dragged WebP without changing its format');
     const webpEdit = startPromptEdit();
@@ -1100,22 +1103,32 @@ async function run() {
     for (let i = 0; i < 30 && submit.disabled; i++) {
         await wait();
     }
-    check(!drop.querySelector('img').hidden && drop.textContent.includes('dog.png'), 'show the decoded reference');
+    check(!gallery.querySelector('img').hidden && gallery.textContent.includes('dog.png'), 'show the decoded reference');
     const selectionDrop = review.querySelector('#pp_selection_reference_drop');
+    const selectionGallery = selectionDrop.parentElement.querySelector('.pp-reference-gallery');
     const selectionRemove = review.querySelector('#pp_selection_reference_remove');
-    const mainImage = drop.querySelector('img').src;
+    const mainImage = gallery.querySelector('img').src;
+    pasteImage(editInstruction, new File([webp], 'outfit.webp', { type: 'image/webp' }));
+    for (let i = 0; i < 30 && submit.disabled; i++) {
+        await wait();
+    }
     useImages.click();
     check(mainImage === originalCanvas.toDataURL(), 'keep an exact 1 MP reference unchanged');
     box.focus();
     edit('A red dog outdoors.', 2, 9);
     button.click();
-    check(review.open && selectionDrop.querySelector('img').src === mainImage && !selectionRemove.hidden,
-        'selection starts with the current edit reference');
+    check(review.open && selectionGallery.querySelector('img').src === mainImage && selectionGallery.children.length === 2 && !selectionRemove.hidden,
+        'selection starts with the current edit references');
+    selectionGallery.querySelector('[aria-label="Move later: Image 1"]').click();
+    check(selectionGallery.querySelector('img').src === webpData && gallery.querySelector('img').src === mainImage,
+        'reordering selection images leaves the main gallery unchanged');
+    gallery.querySelector('[aria-label="Remove Image 2"]').click();
     checkDropHighlight(selectionDrop);
     submitSelection('Match the reference.');
     const inherited = requests.shift();
-    check(inherited.input.promptimages.length === 1 && inherited.input.promptimages[0] === mainImage && inherited.input.selected === 'red dog'
-        && selectionDrop.disabled && selectionRemove.disabled, 'lock the inherited selection reference during generation');
+    check(inherited.input.promptimages.length === 2 && inherited.input.promptimages[0] === webpData && inherited.input.promptimages[1] === mainImage
+        && inherited.input.selected === 'red dog' && selectionGallery.disabled && selectionDrop.disabled && selectionRemove.disabled,
+        'send reordered selection images and lock the gallery during generation');
     inherited.reply({ completion: 'brown dog' });
     selectionRemove.click();
     check(apply.hidden && edited.hidden && review.open && !remove.hidden, 'removing a selection reference invalidates only its preview');
@@ -1135,7 +1148,7 @@ async function run() {
     }
     reviewSubmit.click();
     const guided = requests.shift();
-    const localImage = selectionDrop.querySelector('img').src;
+    const localImage = selectionGallery.querySelector('img').src;
     check(guided.input.pedsuggestionsuseimages && guided.input.promptimages.length === 1 && guided.input.promptimages[0] === localImage
         && localImage !== mainImage && !useImages.checked, 'send only the replacement reference without enabling global images');
     const sentImage = new Image();
@@ -1150,8 +1163,8 @@ async function run() {
     check(guidedRetry.input.promptimages[0] === localImage, 'reuse the local image on regeneration');
     guidedRetry.reply({ completion: 'white dog' });
     apply.click();
-    check(box.value === 'A white dog outdoors.' && drop.querySelector('img').src === mainImage
-        && !selectionDrop.querySelector('img').hasAttribute('src'), 'accept only the selection and clear its temporary reference');
+    check(box.value === 'A white dog outdoors.' && gallery.querySelector('img').src === mainImage
+        && !selectionGallery.children.length, 'accept only the selection and clear its temporary reference');
     edit('  ', 0);
     instruction(' \n ');
     check(!submit.disabled && submit.textContent === 'Generate Prompt', 'image alone enables normal prompt generation');
@@ -1209,15 +1222,26 @@ async function run() {
     check(!edited.hidden && box.value === '  ' && selectionDrop.parentElement.hidden, 'whole prompt reviews hide the selection dropzone');
     reviewCancel.click();
     instruction('Focus on the dog.');
+    dropFile([new File([webp], 'outfit.webp', { type: 'image/webp' }), new File([png], 'scene.png', { type: 'image/png' })]);
+    for (let i = 0; i < 30 && submit.disabled; i++) {
+        await wait();
+    }
+    check(gallery.children.length === 3 && gallery.children[1].querySelector('img').src === webpData, 'append multiple files in drop order');
+    const transfer = new DataTransfer();
+    gallery.children[1].dispatchEvent(new DragEvent('dragstart', { dataTransfer: transfer }));
+    gallery.children[0].dispatchEvent(new DragEvent('drop', { dataTransfer: transfer }));
+    check(gallery.firstElementChild.querySelector('img').src === webpData && gallery.firstElementChild.textContent.includes('Image 1'),
+        'dragging moves and renumbers the image');
     imageJobs(1);
     submit.click();
+    gallery.querySelector('[aria-label="Remove Image 1"]').click();
     remove.click();
     imageJobs(0);
     await wait();
     const withReference = requests.shift();
     check(withReference.input.editInstruction === 'Focus on the dog.', 'optional description instructions are sent');
-    check(withReference.input.pedsuggestionsuseimages && withReference.input.promptimages.length === 1
-        && withReference.input.promptimages[0].startsWith('data:image/png;base64,') && !useImages.checked
+    check(withReference.input.pedsuggestionsuseimages && withReference.input.promptimages.length === 3
+        && withReference.input.promptimages.join() === [webpData, mainImage, mainImage].join() && !useImages.checked
         && !withReference.input.initimage, 'explicit reference does not opt in to other image sources');
     withReference.reply({ completion: 'Queued dog description.' });
     check(review.open && edited.textContent === 'Queued dog description.' && remove.hidden, 'queued description keeps its submitted reference');

@@ -256,7 +256,7 @@ Compare **Original** and **Proposed**. Here, `cool sunglasses` becomes a more sp
 
 ![Screenshot 23: Edit Selection with a reference photo of sunglasses, instructions to describe only the glasses, and a proposed replacement for "cool sunglasses".](../images/seg-007.png)
 
-If you see the message **Choose one JPEG, PNG or WebP reference image**, attach a single file in one of those formats and confirm its thumbnail appears before submitting.
+If you see the message **Choose JPEG, PNG or WebP reference images**, attach a file in one of those formats and confirm its thumbnail appears before submitting.
 
 **Regenerate** retries with the displayed reference. **Accept** replaces only the selected phrase, leaving the rest of the prompt unchanged; **Cancel** keeps the original text. Reference changes made inside this dialog affect only this selection edit.
 

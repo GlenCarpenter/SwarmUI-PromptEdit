@@ -37,7 +37,11 @@ While an edit or segmentation request is running, the status shows elapsed time 
 
 ## Use a reference image
 
-With a vision-capable model, drop one JPEG, PNG, or WebP into the card or click the dropzone to browse. You can also paste a copied image with **Ctrl/Cmd+V** while the instruction box or dropzone has focus. Pasting plain text into the instructions still works normally.
+With a vision-capable model, drop JPEG, PNG, or WebP files into the card or click the dropzone to browse. You can also paste a copied image with **Ctrl/Cmd+V** while the instruction box or dropzone has focus. Pasting plain text into the instructions still works normally.
+
+With a multi-image ComfyUI model, try `Describe the person in Image 1 wearing the outfit from Image 2.` New images are appended. Drag a thumbnail onto another or use the arrows to reorder them. Numbers update automatically; check the numbers in your instructions after moving or removing images. **Replace** keeps a reference in the same position. **Clear references** removes the whole set. Queued edits keep the images and order from submission.
+
+Prompt Edit accepts up to 50 references, but your model and available memory may limit how many work together. ComfyUI's **TextGenerateV2** receives separate inputs; older **TextGenerate** nodes receive a batch. Native Hartsy models accept one reference only.
 
 Enabled reference dropzones highlight on hover or while dragging a file over them, including in **Edit Selection**. Single-frame WebP files are supported, including when dragged from a browser. Animated image inputs are not supported.
 

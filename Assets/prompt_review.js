@@ -230,7 +230,7 @@ class PromptEditReview {
             }
         };
         this.reference = editor.bindReferenceImage(dialog.querySelector('#pp_selection_reference'), this.instruction, () => this.invalidate(editor.promptEdit));
-        this.reference.container.title = 'Replacing or removing this reference affects only this selection, not the Edit prompt card.';
+        this.reference.container.title = 'Reference changes affect only this selection, not the Edit Prompt card.';
     }
 
     invalidate(edit) {
@@ -350,7 +350,8 @@ class PromptEditReview {
             ? 'Remove the background, or organize the prompt into Markdown headings by category.'
             : 'Describe the change, then press Alt+Enter.';
         this.reference.container.hidden = !selection;
-        this.reference.drop.disabled = this.reference.remove.disabled = busy;
+        this.reference.gallery.disabled = this.reference.drop.disabled = busy || !!this.reference.reader;
+        this.reference.remove.disabled = busy;
         let retrySelection = selection && !busy && !ready && message;
         this.submit.textContent = retrySelection ? 'Try Again' : !interactive || (ready && !this.candidates[this.index].manual)
             ? 'Regenerate' : edit.segments ? 'Rewrite Segments' : 'Edit Selection';
