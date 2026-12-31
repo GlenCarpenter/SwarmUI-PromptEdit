@@ -21,7 +21,7 @@ Previewing, regenerating a text draft, cancelling, accepting inline suggestions,
 - **Same as the diffusion model** uses Swarm's loader, the selected checkpoint's text encoder, and enabled text encoder overrides. The encoder must support text generation. Ordinary CLIP-only encoders cannot generate text.
 - **Separate encoder:** Select a file under **Model** to work without a diffusion checkpoint. The list filters permitted filenames for `gemma`, `qwen`, or `ministral`. A matching name does not guarantee text generation or vision support.
 - **Encoder Type** applies only to separate encoders. **Auto** uses ComfyUI's default `stable_diffusion` loader mode for weight detection.
-- **Thinking** is off by default. Reasoning can consume part of the output budget.
+- **Thinking** is off by default. Reasoning can consume part of the output budget. Native GGUF responses omit `<think>` blocks even if the model emits them with Thinking off. If the model stops before answering, Prompt Edit reports an error instead of inserting the reasoning.
 
 ComfyUI manages VRAM for its encoders. Loading a different encoder may evict other models. Only one prediction or instruction-driven edit runs at a time per page.
 
@@ -39,6 +39,10 @@ Models\llm\Qwen\Qwen3-VL-8B-Instruct\
 ```
 
 The model picker shows the source, subfolders and filename. Choose the desired quantization by filename. A complete `-00001-of-00002.gguf` set appears once, by its first file. A matching extension does not guarantee support for a particular architecture or quantization.
+
+Download the **main model GGUF** even if the repository also offers `dflash` and `mmproj` files. DFlash is a speculative decoding assistant, not a standalone model. Prompt Edit excludes DFlash drafts from the picker and ignores them when matching projectors. A folder containing only a draft and a projector will not appear.
+
+The bundled Hartsy version does not support `inkling2_loop` models such as Inkling 2 Mini. Their chat template uses a Jinja `float` filter Hartsy cannot render, and their tokenizer cannot use the ChatML fallback. Prompt Edit skips this architecture during discovery.
 
 For one reference image, **Vision Projector** defaults to **Auto** when the directory has one `mmproj` and one apparent model family. Otherwise choose the matching projector manually. The engine checks vision support; use a projector from the exact model release. Use ComfyUI for multiple reference images. Prompt Edit may create temporary links to isolate the selected weights and projector. On Windows, keep files on a writable NTFS volume if symbolic links are unavailable.
 

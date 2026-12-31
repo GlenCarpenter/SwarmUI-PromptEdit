@@ -1058,6 +1058,12 @@ public partial class PromptEditExtension : Extension
         }
         try
         {
+            NativeModels catalog = nativeModels;
+            string requestedModel = raw[model.Type.ID]?.ToString();
+            if (requestedModel?.StartsWith(NativeModels.Prefix, StringComparison.Ordinal) == true && !catalog.Models.ContainsKey(requestedModel))
+            {
+                return new() { ["error"] = "The selected native model is unavailable. Refresh models and select supported main GGUF weights. DFlash drafts, mmproj files and Inkling 2 loop models cannot be used." };
+            }
             T2IParamInput input = new(session);
             foreach (T2IParamType type in settings)
             {
@@ -1067,7 +1073,6 @@ public partial class PromptEditExtension : Extension
                 }
             }
             string name = input.Get(model, UseModelEncoder);
-            NativeModels catalog = nativeModels;
             bool native = name.StartsWith(NativeModels.Prefix, StringComparison.Ordinal);
             if (!native && WorkflowGenerator.RestrictCustomNodes)
             {
@@ -1080,7 +1085,7 @@ public partial class PromptEditExtension : Extension
                 {
                     return new() { ["error"] = "Native Prompt Edit requires permission to generate text." };
                 }
-                if (raw[model.Type.ID]?.ToString() != name || !catalog.Models.TryGetValue(name, out var entry) || !entry.Allowed(session.User))
+                if (requestedModel != name || !catalog.Models.TryGetValue(name, out var entry) || !entry.Allowed(session.User))
                 {
                     return new() { ["error"] = "The selected native model is unavailable. Refresh the model list." };
                 }

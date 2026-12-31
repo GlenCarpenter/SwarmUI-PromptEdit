@@ -24,6 +24,41 @@ public partial class PromptEditExtension
     private readonly NativeScheduling nativeScheduling = new();
     private readonly SemaphoreSlim nativeSlot = new(1, 1);
 
+    private static string NativeFailure(Exception fault) =>
+        fault is InvalidOperationException && fault.Message.Contains("ChatML template not applicable", StringComparison.Ordinal)
+            ? "Hartsy cannot render this model's chat template and its tokenizer does not support ChatML. Choose a different GGUF."
+            : "Hartsy generation failed. Check model compatibility, available memory and the server log.";
+
+    private static string NativeAnswer(string text)
+    {
+        const string end = "</think>";
+        int close = text.LastIndexOf(end, StringComparison.OrdinalIgnoreCase);
+        if (close >= 0)
+        {
+            text = text[(close + end.Length)..].TrimStart();
+        }
+        // A truncated reasoning block has no final answer yet.
+        return text.Contains("<think>", StringComparison.OrdinalIgnoreCase) ? "" : text;
+    }
+
+    private static JObject NativeCompletion(string output, bool editing, string context)
+    {
+        string text = NativeAnswer(output);
+        if (string.IsNullOrWhiteSpace(text) || text.Trim() is "<end_of_turn>" or "<|im_end|>" or "<|endoftext|>")
+        {
+            return new() { ["error"] = "Hartsy returned no final answer. Check the model, Thinking and token limit." };
+        }
+        if (editing && context.Contains("\"edit_instruction\":", StringComparison.Ordinal) && text.Contains(context, StringComparison.Ordinal))
+        {
+            return new() { ["error"] = "The model repeated the edit request instead of returning an edited prompt. Try rephrasing the instruction or switching models." };
+        }
+        if (editing && text.Length > 8192)
+        {
+            return new() { ["error"] = "The edited prompt exceeds 8192 characters. Ask for a shorter edit." };
+        }
+        return new() { ["completion"] = text };
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern bool CreateHardLinkW(string link, string target, IntPtr reserved);
 
@@ -142,7 +177,7 @@ public partial class PromptEditExtension
                 if (chunk.Stop == StopReason.Error)
                 {
                     Logs.Error($"[Prompt Edit] Hartsy generation failed: {chunk.Fault ?? (object)chunk.Text}");
-                    return new() { ["error"] = "Hartsy generation failed. Check model compatibility, available memory and the server log." };
+                    return new() { ["error"] = NativeFailure(chunk.Fault) };
                 }
                 if (chunk.Kind == TextChunkKind.Result)
                 {
@@ -154,7 +189,8 @@ public partial class PromptEditExtension
                     if (segmentationSource is not null && streamed.Length >= nextCheck)
                     {
                         nextCheck = streamed.Length + Math.Max(128, streamed.Length / 10);
-                        if (RecoverSegmentLoop(streamed.ToString(), segmentationSource, streaming: true) is JArray recovered)
+                        string answer = NativeAnswer(streamed.ToString());
+                        if (answer.Length > 0 && RecoverSegmentLoop(answer, segmentationSource, streaming: true) is JArray recovered)
                         {
                             stop.Cancel();
                             return new() { ["recovered"] = recovered };
@@ -163,16 +199,7 @@ public partial class PromptEditExtension
                 }
             }
             token.ThrowIfCancellationRequested();
-            text ??= streamed.ToString();
-            if (string.IsNullOrWhiteSpace(text) || text.Trim() is "<end_of_turn>" or "<|im_end|>" or "<|endoftext|>")
-            {
-                return new() { ["error"] = "Hartsy returned no text. Check the model, Thinking and token limit." };
-            }
-            if (editing && text.Length > 8192)
-            {
-                return new() { ["error"] = "The edited prompt exceeds 8192 characters. Ask for a shorter edit." };
-            }
-            return new() { ["completion"] = text };
+            return NativeCompletion(text ?? streamed.ToString(), editing, context);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -186,7 +213,7 @@ public partial class PromptEditExtension
             or ArgumentException or InvalidDataException or HttpRequestException or DllNotFoundException)
         {
             Logs.Error($"[Prompt Edit] Native inference failed: {ex.ReadableString()}");
-            return new() { ["error"] = "Native inference failed. Check model files, device settings and the server log." };
+            return new() { ["error"] = NativeFailure(ex) };
         }
         finally
         {

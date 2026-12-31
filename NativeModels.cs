@@ -1,3 +1,5 @@
+using HartsyInference.Core.Exceptions;
+using HartsyInference.ModelAssets.Gguf;
 using Newtonsoft.Json;
 using SwarmUI.Accounts;
 using SwarmUI.Core;
@@ -123,6 +125,60 @@ internal sealed class NativeModels
         }
     }
 
+    private static string Architecture(string path)
+    {
+        // Most GGUF writers put general.architecture first. Avoid parsing large tokenizer
+        // arrays for every model during Swarm's synchronous refresh.
+        using (BinaryReader reader = new(File.OpenRead(path)))
+        {
+            ReadOnlySpan<byte> key = "general.architecture"u8;
+            if (reader.ReadBytes(4).AsSpan().SequenceEqual("GGUF"u8) && reader.ReadUInt32() is 2 or 3)
+            {
+                reader.ReadUInt64(); // tensor count
+                if (reader.ReadUInt64() > 0 && reader.ReadUInt64() == (ulong)key.Length
+                    && reader.ReadBytes(key.Length).AsSpan().SequenceEqual(key) && reader.ReadUInt32() == 8) // GGUF string
+                {
+                    ulong length = reader.ReadUInt64();
+                    if (length is > 0 and <= 256)
+                    {
+                        Span<byte> value = stackalloc byte[(int)length];
+                        reader.BaseStream.ReadExactly(value);
+                        return Encoding.UTF8.GetString(value);
+                    }
+                }
+            }
+        }
+        using GgufLoader header = new();
+        header.Load(path, reuseHeaders: true);
+        return header.Metadata.GetString("general.architecture");
+    }
+
+    private static bool IsModelCandidate(string path)
+    {
+        try
+        {
+            // DFlash drafts declare general.type=model but borrow the target model's embeddings.
+            string architecture = Architecture(path);
+            if (string.Equals(architecture, "dflash", StringComparison.OrdinalIgnoreCase))
+            {
+                Logs.Debug($"[Prompt Edit] Skipping DFlash draft GGUF: {path}");
+                return false;
+            }
+            if (string.Equals(architecture, "inkling2_loop", StringComparison.OrdinalIgnoreCase))
+            {
+                Logs.Warning($"[Prompt Edit] Skipping {path}: this Hartsy version does not support the Inkling 2 loop architecture and chat template.");
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is HartsyInferenceException or IOException or UnauthorizedAccessException
+            or InvalidDataException or ArgumentException or OverflowException)
+        {
+            Logs.Warning($"[Prompt Edit] Skipping unreadable GGUF {path}: {ex.Message}");
+            return false;
+        }
+    }
+
     internal void Scan(string root, string source = "SwarmUI")
     {
         EnumerationOptions options = new() { RecurseSubdirectories = true, IgnoreInaccessible = false,
@@ -144,7 +200,10 @@ internal sealed class NativeModels
                     Logs.Warning($"[Prompt Edit] Skipping incomplete GGUF: {files[0]}");
                     continue;
                 }
-                weights.Add(files);
+                if (IsModelCandidate(files[0]))
+                {
+                    weights.Add(files);
+                }
             }
             bool mixed = weights.Select(w => Quant.Replace(Path.GetFileNameWithoutExtension(Split.Replace(Path.GetFileName(w[0]), "$1.gguf")), ""))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
