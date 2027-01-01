@@ -8,6 +8,6 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Update="@(PackageReference)" ExcludeAssets="runtime" />
-        <PackageReference Include="HartsyInference.Engine" Version="[2.0.0-alpha.576]" />
+        <PackageReference Include="HartsyInference.Engine" Version="[2.0.0-alpha.580]" />
     </ItemGroup>
 </Project>
