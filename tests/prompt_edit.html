@@ -465,6 +465,10 @@ async function run() {
     const apply = document.getElementById('pp_edit_apply');
     const edited = document.getElementById('pp_edit_result');
     const oldText = document.getElementById('pp_edit_original');
+    function checkBackdropKeepsReviewOpen() {
+        review.click();
+        check(review.open && !requests.length, 'backdrop clicks keep the review open without cancelling the request');
+    }
     function submitSelection(value) {
         const field = review.querySelector('textarea');
         field.value = value;
@@ -522,6 +526,9 @@ async function run() {
     editProposal.click();
     proposal.value = 'at midnight';
     triggerChangeFor(proposal);
+    checkBackdropKeepsReviewOpen();
+    check(!proposal.hidden && proposal.value === 'at midnight' && box.value.includes('at sunset'),
+        'backdrop clicks preserve the manual draft without applying it');
     editProposal.click();
     check(edited.textContent === 'at midnight' && edited.querySelector('ins') && box.value.includes('at sunset'),
         'compare a manual revision without applying it');
@@ -532,7 +539,7 @@ async function run() {
     previousProposal.click();
     check(!generations.length, 'unchanged results, previews and text regeneration never generate images');
     apply.click();
-    check(box.value === 'a lighthouse at dusk on a coast', 'replace only selection');
+    check(!review.open && box.value === 'a lighthouse at dusk on a coast', 'Accept closes the review and replaces only selection');
     check(generations.length === 1 && generations[0].prompt === box.value && !generations[0].overrides.length,
         'generate once with the entire applied prompt and no Swarm setting overrides');
     generateAfterEdit.click();
@@ -589,6 +596,8 @@ async function run() {
     button.click();
     submitSelection('Change the article');
     const cancelledSelection = requests.shift();
+    checkBackdropKeepsReviewOpen();
+    check(reviewSubmit.disabled && apply.hidden, 'backdrop clicks leave the selection request running');
     review.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expectCancel(cancelledSelection);
     cancelledSelection.reply({ completion: 'the' });
@@ -775,7 +784,7 @@ async function run() {
     await wait();
     check(!edited.hidden && !requests.length, 'moving focus or caret preserves the full-prompt preview');
     apply.click();
-    check(box.value === replacement && edited.hidden, 'Apply replaces and synchronizes the entire prompt');
+    check(!review.open && box.value === replacement && edited.hidden, 'Accept closes the review and synchronizes the entire prompt');
     editInstruction.focus();
     const background = startPromptEdit();
     background.reply({ completion: replacement + '\nBackground: a colorful bedroom.' });
@@ -787,10 +796,15 @@ async function run() {
     const regenerated = requests.shift();
     check(regenerated.input.context === replacement && regenerated.input.editInstruction === background.input.editInstruction,
         'full regeneration uses the original prompt and instructions');
-    review.click();
-    expectCancel(regenerated);
-    regenerated.reply({ completion: replacement + '\nStale.' });
-    check(!review.open, 'backdrop cancellation ignores regeneration reply');
+    checkBackdropKeepsReviewOpen();
+    regenerated.reply({ completion: replacement + '\nRegenerated.' });
+    checkBackdropKeepsReviewOpen();
+    check(edited.textContent === replacement + '\nRegenerated.' && !apply.hidden && box.value === replacement,
+        'regeneration still arrives and stays reviewable after backdrop clicks');
+    previousProposal.click();
+    check(edited.textContent === replacement + '\nA new room.', 'backdrop clicks preserve earlier manual proposals');
+    reviewCancel.click();
+    check(!review.open, 'Cancel closes the completed review');
     check(box.value === replacement && edited.hidden && !submit.disabled, 'Discard leaves the prompt unchanged');
 
     let shortcuts = 0;

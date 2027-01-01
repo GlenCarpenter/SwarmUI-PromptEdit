@@ -211,11 +211,6 @@ class PromptEditReview {
             e.preventDefault();
             cancel();
         });
-        dialog.addEventListener('click', e => {
-            if (e.target == dialog) {
-                cancel();
-            }
-        });
         this.accept.onclick = () => editor.applyPromptEdit();
         this.submit.onclick = () => editor.submitReview();
         this.instruction.oninput = () => {

@@ -13,7 +13,7 @@ For a complete illustrated walkthrough, follow the [step-by-step tutorial](tutor
    - With an existing prompt, try `Replace all mentions of roller skates with a skateboard.`
    - With an empty positive prompt, try `Create a prompt about a dog riding a skateboard.`
 3. Click **Edit Prompt** or **Generate Prompt**, or press **Alt+Enter**.
-4. Compare **Original** and **Proposed**. Red indicates deletions and green indicates additions. Press **Enter** while **Accept** is focused to apply the result. **Regenerate** retries from the original. **Cancel**, **Escape**, or clicking outside the dialog keeps the original and ignores outstanding replies.
+4. Compare **Original** and **Proposed**. Red indicates deletions and green indicates additions. Press **Enter** while **Accept** is focused to apply the result. **Regenerate** retries from the original. **Cancel** or **Escape** keeps the original and ignores outstanding replies. Clicking outside the dialog does not dismiss it or discard your work.
 
 Check **Create new prompt** to generate fresh main text every time, even when the positive prompt is already filled. **Generate Prompt** and **Regenerate** use your instructions and optional reference, not the previous wording. Protected tags and sub-prompts are kept. **Process Sub-Prompts** is temporarily disabled; uncheck **Create new prompt** to return to editing. **Image-to-Text** has its own creation mode.
 
