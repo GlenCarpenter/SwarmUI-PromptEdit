@@ -91,13 +91,22 @@ Choose the library for the task you want to change:
 
 Each library has its own read-only **Default**. **None** omits the system message, not task-specific instructions. The libraries are independent, so the same name can appear in different libraries.
 
+The default editor preserves unrelated details and writing style unless you ask otherwise. Choose another built-in for more direction:
+
+- **Semantic Editor** matches by meaning, including synonyms and indirect references.
+- **Creative Rewrite** adapts related details to keep a changed scene consistent.
+- **Reference-Guided Editor** carries distinguishing features from reference images into your requested scene.
+- **Image-to-Text** describes the reference instead of editing the current prompt.
+
+For inline suggestions, **Default** matches the prompt's language and style. **Strict Continuation** also asks the model to finish incomplete phrases and stay on topic.
+
 1. Click **Edit** beside the dropdown.
 2. Choose **Edit Copy** to customize a built-in or **New** to start blank.
 3. Enter a name and up to 8192 characters of instructions. Click **Save** to select the prompt.
 
 Change a custom prompt's name to rename it, or use **Delete** to remove it. Prompts are stored per SwarmUI user. Editing requires **[Prompt Edit] Edit System Prompts**.
 
-**Image-to-Text** is a read-only editing preset. Whole-prompt requests with a reference image accept blank instructions with any selected Edit System Prompt; see [reference images](edit-prompt.md#use-a-reference-image). If you previously used a built-in name, look for **Previous Default** or **Previous Image-to-Text**. Older free-text settings are not automatically saved to the library.
+Whole-prompt requests with a reference image accept blank instructions with any selected Edit System Prompt; see [reference images](edit-prompt.md#use-a-reference-image). If you previously used a built-in name, look for **Previous** followed by that name. Older free-text settings are not automatically saved to the library.
 
 ## Save settings in a SwarmUI preset
 

@@ -23,7 +23,11 @@ Check **Create new prompt** to generate fresh main text every time, even when th
 
 Use **Favorites** beside the instructions in **Edit Prompt**, **Edit Selection**, or **Edit Segments**. Choosing a favorite replaces just that draft. You can modify it before submitting; picking it does not run the model or change a request already in progress.
 
-Choose **Favorites → Save or manage favorites...** to name and save the current instructions. Select an existing entry in the dialog to edit, rename, or delete it, including any of the six starters. Saving the library does not change your current draft.
+Choose **Favorites → Save or manage favorites...** to name and save the current instructions. Select an existing entry in the dialog to edit, rename, or delete it, including any of the seven starters. Saving the library does not change your current draft.
+
+For a creative theme change, choose **Replace theme creatively** and fill in `[old theme]` and `[new theme]`. Previously saved libraries are left unchanged. To add this starter manually, save:
+
+> Replace [old theme] with [new theme]. Invent suitable names, quoted wording and visual details for the new theme. Preserve unrelated details.
 
 Favorites are stored on the SwarmUI server for your user account, independently of generation presets. Reload another browser to see changes. Managing favorites requires the **[Prompt Edit] Edit Presets** permission and persistent storage.
 

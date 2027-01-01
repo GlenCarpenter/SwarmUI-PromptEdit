@@ -339,7 +339,7 @@ async function run() {
     document.getElementById('pp_prompt_edit').click();
     const list = requests.shift();
     check(list.api === 'PromptPredictListSystemPrompts', 'load independent prompt library');
-    list.reply({ prompts: { Default: 'Original' } });
+    list.reply({ builtins: ['Default', 'Strict Continuation'], prompts: { Default: 'Original', 'Strict Continuation': 'Finish incomplete phrases.' } });
     const modal = document.getElementById('pp_prompt_modal');
     check(modal.querySelector('textarea').readOnly && modal.querySelector('input').readOnly
         && modal.querySelector('#pp_prompt_delete').disabled, 'read-only Default');
@@ -364,11 +364,16 @@ async function run() {
     const editLibrary = requests.shift();
     check(editLibrary.api === 'PromptPredictListSystemPrompts' && editLibrary.input.editing === true, 'load separate editing prompt library');
     const imagePrompt = 'Describe the scene and characters.';
-    editLibrary.reply({ prompts: { Default: 'Treat requested edits as authoritative.', 'Image-to-Text': imagePrompt } });
+    editLibrary.reply({ builtins: ['Default', 'Image-to-Text', 'Semantic Editor'],
+        prompts: { Default: 'Treat requested edits as authoritative.', 'Image-to-Text': imagePrompt, 'Semantic Editor': 'Match by meaning.' } });
     const editModal = document.getElementById('pp_edit_prompt_modal');
     check(editModal.querySelector('textarea').readOnly && editModal.querySelector('textarea').value === 'Treat requested edits as authoritative.'
         && modal.querySelector('textarea').value === 'One word', 'editing Default is independent and read-only');
     const editList = editModal.querySelector('select');
+    editList.value = 'Semantic Editor';
+    triggerChangeFor(editList);
+    check(editModal.querySelector('textarea').value === 'Match by meaning.' && editModal.querySelector('textarea').readOnly
+        && editModal.querySelector('#pp_edit_prompt_delete').disabled, 'server-provided built-ins are protected');
     editList.value = 'Image-to-Text';
     triggerChangeFor(editList);
     check(editModal.querySelector('textarea').readOnly && editModal.querySelector('#pp_edit_prompt_delete').disabled,
@@ -396,7 +401,7 @@ async function run() {
     const segmentLibrary = requests.shift();
     check(segmentLibrary.api === 'PromptPredictListSystemPrompts' && segmentLibrary.input.segmenting
         && !segmentLibrary.input.editing, 'open the separate segmentation library');
-    segmentLibrary.reply({ prompts: { Default: 'Group by Character and Action.' } });
+    segmentLibrary.reply({ builtins: ['Default'], prompts: { Default: 'Group by Character and Action.' } });
     const segmentModal = document.getElementById('pp_segmentation_prompt_modal');
     check(segmentModal.querySelector('textarea').readOnly, 'protect the default segmentation instructions');
     segmentModal.querySelector('#pp_segmentation_prompt_save').click();

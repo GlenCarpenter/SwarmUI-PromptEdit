@@ -144,7 +144,7 @@ class PromptLibraryEditor {
         this.key = this.presets ? 'presets' : 'prompts';
         this.prefix = this.presets ? 'pp_preset' : scope == 'suggestions' ? 'pp_prompt' : `pp_${scope}_prompt`;
         this.dropdownId = this.presets ? 'input_pedsuggestionspreset' : `input_ped${scope}systemprompt`;
-        this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : editing ? ['Default', 'Image-to-Text'] : ['Default'];
+        this.builtins = this.presets ? ['Short', 'Medium', 'Long'] : [];
         postParamBuildSteps.push(() => this.attach());
     }
 
@@ -167,6 +167,9 @@ class PromptLibraryEditor {
         }
         edit.addEventListener('click', () => {
             genericRequest(`PromptPredictList${this.kind}s`, { ...this.library }, data => {
+                if (!this.presets) {
+                    this.builtins = data.builtins;
+                }
                 if (!this.modal) {
                     this.build();
                 }
